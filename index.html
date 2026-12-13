@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-Hans" translate="no"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="输入英文文章网址或正文，左边读英文、右边看中文，逐句或整段对照。能修订、查找、收藏和保存离线网页。">
+<title>对读 · 英中对照阅读</title>
+<meta name="duidu-mode" content="pages"><link rel="icon" href="./favicon.svg">
+<link rel="stylesheet" href="./reader/reader.css?v=1cd2611e20">
+<link rel="stylesheet" href="./reader/web.css?v=65618ae9b4">
+</head><body><div id="duidu" class="welcome">
+  <header id="top">
+    <div class="toolbar">
+      <div class="toolset">
+        <button class="brand" id="home" title="对读首页">
+          <svg width="30" height="30" viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="9" fill="var(--accent)"/><path d="M6 8q6-1 9 3v14q-3-4-9-3z" fill="white"/><path d="M26 8q-6-1-9 3v14q3-4 9-3z" fill="#B6D5FF"/><path d="M10 14q6 4 12 0" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <span>对读</span>
+        </button>
+        <div class="sep"></div>
+        <button id="open" class="action" title="粘贴网址或正文　⌘O" data-icon="plus"><span>新文章</span></button>
+        <button id="history" class="icon" title="最近阅读" aria-label="最近阅读" data-icon="history"><span>最近阅读</span></button>
+      </div>
+      <div class="seg" aria-label="对照方式" role="group">
+        <button id="sentence" data-icon="rows" aria-pressed="true" title="逐句对照">逐句</button>
+        <button id="paragraph" data-icon="paragraph" aria-pressed="false" title="整段对照">整段</button>
+      </div>
+      <div class="toolset rightset">
+        <button id="instructions" class="action" data-icon="help">使用说明</button>
+        <button id="polish" class="action" data-icon="spark" title="用 ChatGPT 或 Gemini 精译" aria-label="AI 精译"><span>AI 精译</span></button>
+        <button id="search" class="icon" aria-label="查找" title="查找原文或译文　⌘F" data-icon="search"></button>
+        <button id="stars" class="icon" aria-label="查看书签" title="查看书签" data-icon="bookmark"></button>
+        <button id="type" class="icon letters" aria-label="阅读设置" title="阅读设置">Aa</button>
+        <div class="sep"></div>
+        <button id="save" class="action" title="保存为独立网页　⌘S" data-icon="save"><span>保存</span></button>
+      </div>
+    </div>
+    <section id="finder" hidden>
+      <label for="findInput" data-icon="search">查找</label>
+      <input id="findInput" type="search" placeholder="输入英文或中文" autocomplete="off">
+      <span id="hits"></span>
+      <button id="prev" class="icon" title="上一个　⇧↵" aria-label="上一个" data-icon="up"></button>
+      <button id="next" class="icon" title="下一个　↵" aria-label="下一个" data-icon="down"></button>
+      <button id="closeFind" class="icon" title="关闭查找" aria-label="关闭查找" data-icon="close"></button>
+    </section>
+    <div class="progress"><div id="readProgress"></div></div>
+  </header>
+
+  <main>
+<section id="empty" aria-label="开始阅读">
+  <div class="intro">
+    <div><h1>读英文，<em>逐句对照</em></h1>
+    <p>左边读原文，右边看中文。随时切换整段，读回上下文。</p></div>
+    <svg class="folio" width="168" height="88" viewBox="0 0 168 88" fill="none" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+      <g transform="rotate(-7 84 44)">
+        <path d="M13 15 Q50 7 84 25 Q109 10 153 16 L153 75 Q114 70 84 82 Q50 68 13 75 Z" fill="var(--accent)" stroke="var(--accent)" stroke-width="3"/>
+        <path d="M13 11 Q47 6 84 22 Q118 8 154 11 L154 69 Q118 66 84 79 Q50 64 13 69 Z" fill="var(--solid)" stroke="var(--accent)" stroke-width="1.8"/>
+        <path d="M19 5 Q54 3 84 21 L84 77 Q57 60 19 63 Z" fill="var(--solid)" stroke="var(--accent)" stroke-width="1.65"/>
+        <path d="M84 21 Q114 4 148 5 L148 63 Q112 60 84 77 Z" fill="var(--mist)" stroke="var(--accent)" stroke-width="1.65"/>
+        <path d="M29 20 Q51 20 72 29 M29 29 Q53 29 72 38 M29 38 Q48 38 72 47 M29 47 Q47 47 55 50" stroke="var(--muted)" stroke-width="1.6"/>
+        <path d="M96 29 Q115 21 138 20 M96 38 Q117 30 138 29 M96 47 Q117 39 138 38 M96 56 Q108 51 121 50" stroke="var(--accent)" stroke-width="1.6"/>
+        <path d="M32 29 Q53 29 70 38 M97 38 Q118 30 137 29" stroke="var(--accent)" opacity=".2" stroke-width="7"/>
+        <path d="M121 8 L133 6 L133 24 L127 20 L121 26Z" fill="var(--accent)"/>
+      </g>
+    </svg>
+  </div>
+  <div class="compose">
+    <textarea id="startInput" rows="3" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="英文网页链接或正文" placeholder="粘贴英文网页链接，或直接粘贴英文正文…"></textarea>
+    <div class="composeBar">
+      <button id="startEngine" class="engineChoice" data-icon="chip"><span id="startMode">浏览器翻译</span><span class="chev" aria-hidden="true"></span></button>
+      <button id="clearDraft" title="清空" class="icon" aria-label="清空" data-icon="close" hidden></button>
+      <button class="primary" id="begin" disabled>开始对读</button>
+    </div>
+  </div>
+  <p id="startError" role="alert" hidden></p>
+  <div class="subActions">
+    <button id="demo" data-icon="book">试读 Ian Duncan 的文章</button>
+    <span class="subTools"><button id="capture" data-icon="bookmark">收取网页</button>
+    <button id="privacy" data-icon="lock">翻译与隐私</button></span>
+  </div>
+  <div class="modeInfo"><span id="modeHint" role="status"></span><button id="aiChoice" hidden>用 ChatGPT 或 Gemini 精译</button></div>
+  <section class="specimen" aria-label="对照示例">
+    <div class="specHead"><span>对照示例</span><button id="swapExample" data-icon="refresh">换一组</button></div>
+    <div id="parallelText"></div>
+  </section>
+  <section id="lastRead" hidden></section>
+</section>
+    <article id="paper" hidden>
+      <div id="metaLine"><div id="meta"></div><a id="source" href="#" rel="noopener noreferrer" target="_blank" data-icon="link">查看原文</a></div>
+      <div id="caution" hidden><span></span><button id="pasteBody">改贴正文</button></div>
+      <aside id="translationNote" hidden><span id="issueText" role="status"></span><button id="switchEngine">翻译方式</button></aside>
+      <div id="headline"></div>
+      <div class="columnLabels pair">
+        <span>英文原文</span><span class="middleLabel" data-icon="link"></span><span>简体中文</span>
+      </div>
+      <div id="rows"></div>
+      <section id="end"><div id="endText"></div><button id="backTop" data-icon="up">回到开头</button></section>
+    </article>
+  </main>
+  <footer id="status">
+    <div><button id="device" title="选择翻译方式" data-icon="chip"><span id="engineName">浏览器翻译</span><span class="chev"></span></button><span class="tinySep"></span><span id="translationStatus" role="status">就绪</span><button id="control" hidden></button></div>
+    <div><button id="check" hidden></button><span id="location"></span><button id="help" data-icon="keys" title="快捷键与使用说明" aria-label="快捷键与使用说明"></button></div>
+  </footer>
+
+  <dialog id="composer">
+    <div class="modalHead"><h2>读一篇新文章</h2><button class="icon" data-close data-icon="close" aria-label="关闭"></button></div>
+    <textarea id="draft" rows="6" aria-label="网址或正文" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="粘贴英文网页链接，或直接粘贴英文正文…"></textarea>
+    <p id="error" role="alert" hidden></p>
+    <div class="fineprint" id="notice">网页需要登录时，请粘贴在原网页能看到的正文。</div>
+    <button id="dialogEngine" class="engineChoice" data-icon="chip"><span id="dialogMode"></span><span class="chev"></span></button>
+    <div class="modalFoot"><button id="sample" class="textButton">试读 Ian Duncan 的文章</button><button id="submit" class="primary">开始对读 <kbd>⌘ ↵</kbd></button></div>
+  </dialog>
+  <dialog id="panel">
+    <div class="modalHead"><h2 id="heading"></h2><button class="icon" data-close data-icon="close" aria-label="关闭"></button></div>
+    <div id="panelBody"></div>
+  </dialog>
+  <dialog id="editor">
+    <div class="modalHead"><h2 id="editTitle">修订译文</h2><button class="icon" data-close data-icon="close" aria-label="关闭"></button></div>
+    <div id="editSource" lang="en"></div>
+    <textarea id="revision" rows="5" spellcheck="false" aria-label="中文译文"></textarea>
+    <div class="modalFoot"><button id="again" data-icon="refresh" class="textButton">换个译法</button><button id="confirm" class="primary">保存修订 <kbd>⌘ ↵</kbd></button></div>
+  </dialog>
+  <dialog id="engines" aria-labelledby="engTitle">
+    <div class="modalHead"><h2 id="engTitle">翻译方式</h2><button class="icon" data-close data-icon="close" aria-label="关闭"></button></div>
+    <div id="engineChoices"></div>
+    <p class="fineprint" id="engineTerms"></p>
+    <div id="engineFoot" class="modalFoot"></div>
+  </dialog>
+  <div id="toast" hidden role="status"></div>
+</div><noscript>对读需要 JavaScript 才能处理文章。</noscript>
+<script src="./vendor/Readability.js?v=34dcab3d08"></script>
+<script src="./reader/article.js?v=6744e92ca3"></script>
+<script src="./reader/translate.js?v=adb5f06854"></script>
+<script src="./reader/direct.js?v=fc81a24808"></script>
+<script src="./reader/browser.js?v=dfd253ef4c"></script>
+<script src="./reader/reader.js?v=bf2a47d76f"></script>
+</body></html>
