@@ -139,3 +139,5 @@ html:has(dialog[open]){overflow:hidden}
 #captureMsg{margin:12px 2px 0;font-size:.91rem;color:var(--accent)}
 @media(max-width:600px){.subTools{gap:0}#capture svg{display:none}.subActions{align-items:baseline}#duidu:not(.welcome) #polish{width:auto}#duidu:not(.welcome) #polish span{display:none} }
 @media(max-width:390px){.subActions button{font-size:.80rem}#privacy{display:none}}
+
+#loadPack{font-size:inherit;color:var(--accent);padding:2px 3px;line-height:1.5}#status>div:first-child{flex-wrap:wrap}#packFeedback{color:var(--accent)}#panel[data-tab=pack] .modalFoot{gap:14px}#panelBody .primary{white-space:normal}

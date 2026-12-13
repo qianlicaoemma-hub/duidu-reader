@@ -7,10 +7,11 @@ async function checksum(bytes){
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
 }
 async function download() {
-  const spec=await (await fetch('./weights.json?v=2.2')).json();
+  const spec=await (await fetch('./weights.json?v=2.3')).json();
   const results={},jobs=[],finished=new Set();
   const total=Object.values(spec).reduce((sum,item)=>sum+item.bytes,0);
-  const fileSize=3000000,chunk=500000;
+  const fileSize=3000000,chunk=250000;
+  const smallFiles=new URL(location.href).hostname.endsWith('.github.io');
   let loaded=0,cache;
   const advance=n=>{loaded+=n;postMessage({type:'loading',loaded,total});};
   const key=(hash,start)=>new URL('./data/'+hash+(start===undefined?'':'/part-'+start),location.href).href;
@@ -32,7 +33,7 @@ async function download() {
       const path=key(info.hash,pos),digest=info.parts?.[pos/chunk];
       const i=Math.floor(pos/fileSize),offset=i*fileSize;
       const partSize=Math.min(fileSize,info.bytes-offset);
-      const source='./packs/'+name+'-'+info.hash.slice(0,12)+'-'+i+'.bin';
+      const source=smallFiles?'./blocks/'+digest.slice(0,20)+'.bin':'./packs/'+name+'-'+info.hash.slice(0,12)+'-'+i+'.bin';
       jobs.push(async()=>{
         const stored=await load(path,len,digest);
         if(stored){bytes.set(stored,pos);advance(len);return;}
@@ -41,16 +42,17 @@ async function download() {
           const timer=setTimeout(()=>ctrl.abort(),[21000,25000,37000,58000][attempt]);
           try {
             const upstream=attempt===1;
+            const full=smallFiles&&!upstream;
             const start=upstream?pos:pos-offset;
             const response=await fetch(upstream?info.url:source,{
               credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',
-              signal:ctrl.signal,cache:'no-store',headers:{Range:'bytes='+start+'-'+(start+len-1)}
+              signal:ctrl.signal,cache:full&&attempt===0?'default':'no-store',headers:full?{}:{Range:'bytes='+start+'-'+(start+len-1)}
             });
             if(!response.ok||response.status===200&&upstream&&info.bytes>fileSize){
               await response.body?.cancel();throw Error('range');
             }
             let data=new Uint8Array(await response.arrayBuffer());
-            if(response.status===200&&data.length===(upstream?info.bytes:partSize))data=data.slice(start,start+len);
+            if(!full&&response.status===200&&data.length===(upstream?info.bytes:partSize))data=data.slice(start,start+len);
             if(data.length!==len||digest&&await checksum(data)!==digest)throw Error('invalid');
             bytes.set(data,pos);
             if(cache)try{await cache.put(path,new Response(data));}catch{}
@@ -62,7 +64,15 @@ async function download() {
       });
     }
   }
-  await Promise.all(Array.from({length:10},async()=>{while(jobs.length)await jobs.shift()();}));
+  // Do not throw away unrelated downloads when one connection is slow.
+  let failures=0;
+  await Promise.all(Array.from({length:8},async()=>{
+    while(jobs.length&&failures<5){
+      const task=jobs.shift();
+      try{await task();}catch{failures++;}
+    }
+  }));
+  if(failures)throw Error('语言包连接中断。点「继续翻译」接着下载，也可导入离线语言包。');
   for(const [name,info] of Object.entries(spec)){
     if(finished.has(name))continue;
     if(await checksum(results[name])!==info.hash)throw Error('语言包校验失败，请刷新后重试。');

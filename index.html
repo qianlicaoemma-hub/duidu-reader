@@ -7,7 +7,7 @@
 <title>对读 · 英中对照阅读</title>
 <meta name="duidu-mode" content="pages"><link rel="icon" href="./favicon.svg">
 <link rel="stylesheet" href="./reader/reader.css?v=1cd2611e20">
-<link rel="stylesheet" href="./reader/web.css?v=65618ae9b4">
+<link rel="stylesheet" href="./reader/web.css?v=ca2b2431e3">
 </head><body><div id="duidu" class="welcome">
   <header id="top">
     <div class="toolbar">
@@ -97,7 +97,7 @@
     </article>
   </main>
   <footer id="status">
-    <div><button id="device" title="选择翻译方式" data-icon="chip"><span id="engineName">浏览器翻译</span><span class="chev"></span></button><span class="tinySep"></span><span id="translationStatus" role="status">就绪</span><button id="control" hidden></button></div>
+    <div><button id="device" title="选择翻译方式" data-icon="chip"><span id="engineName">浏览器翻译</span><span class="chev"></span></button><span class="tinySep"></span><span id="translationStatus" role="status">就绪</span><button id="control" hidden></button><button id="loadPack" hidden>导入语言包</button></div>
     <div><button id="check" hidden></button><span id="location"></span><button id="help" data-icon="keys" title="快捷键与使用说明" aria-label="快捷键与使用说明"></button></div>
   </footer>
 
@@ -125,12 +125,13 @@
     <p class="fineprint" id="engineTerms"></p>
     <div id="engineFoot" class="modalFoot"></div>
   </dialog>
+  <input type="file" id="packPicker" accept=".html,text/html" hidden aria-label="选择对读离线版文件">
   <div id="toast" hidden role="status"></div>
 </div><noscript>对读需要 JavaScript 才能处理文章。</noscript>
 <script src="./vendor/Readability.js?v=34dcab3d08"></script>
 <script src="./reader/article.js?v=6744e92ca3"></script>
-<script src="./reader/translate.js?v=78ec84a51e"></script>
-<script src="./reader/direct.js?v=7e80f60f8c"></script>
+<script src="./reader/translate.js?v=e27cc96942"></script>
+<script src="./reader/direct.js?v=bd21457893"></script>
 <script src="./reader/browser.js?v=dfd253ef4c"></script>
-<script src="./reader/reader.js?v=bf2a47d76f"></script>
+<script src="./reader/reader.js?v=9876a5982d"></script>
 </body></html>

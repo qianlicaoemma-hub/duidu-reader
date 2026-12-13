@@ -8,4 +8,4 @@
 
 ## 开源组件
 
-正文提取采用 [Mozilla Readability](https://github.com/mozilla/readability) 及 [Apache 2.0 许可声明](vendor/Readability-0.6.0.md)。[Mozilla Translations](https://github.com/mozilla/translations) 的英中模型、WebAssembly 组件和 [Firefox 加载器](https://github.com/mozilla-firefox/firefox/tree/main/toolkit/components/translations/bergamot-translator) 按 [MPL 2.0](mt/MPL-2.0.txt) 分发。原文件 URL、长度和 SHA-256 记录在 [weights.json](mt/weights.json) 中。每个文件按 3000000 字节分片，按末尾序号依次拼接可恢复原文件。
+正文提取采用 [Mozilla Readability](https://github.com/mozilla/readability) 及 [Apache 2.0 许可声明](vendor/Readability-0.6.0.md)。[Mozilla Translations](https://github.com/mozilla/translations) 的英中模型、WebAssembly 组件和 [Firefox 加载器](https://github.com/mozilla-firefox/firefox/tree/main/toolkit/components/translations/bergamot-translator) 按 [MPL 2.0](mt/MPL-2.0.txt) 分发。原文件 URL、长度和 SHA-256 记录在 [weights.json](mt/weights.json) 中。每个文件按 250000 字节分片，按清单中的 parts 顺序拼接可恢复原文件。分片文件名是 SHA-256 的前 20 个字符。若网络慢，选择「导入离线语言包」可以直接使用对读离线版 HTML 里附带的模型。文件只在设备上读取。

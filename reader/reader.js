@@ -323,6 +323,7 @@ function updateStatus() {
   $('translationNote').hidden=!notice;$('issueText').textContent=notice;
   const first=units.find(u=>u.part.zh&&!u.part.skip&&u.part.origin);
   $('engineName').textContent=mode==='browser'&&first&&['mozilla','chrome'].includes(first.part.origin)?originName(first.part.origin):modeName(mode);
+  $('loadPack').hidden=WebReader.standalone||mode!=='browser'||!missing||!(runIssue||browserProgress);
   $('control').hidden=!(missing||failed) || activeFetch;
   $('control').textContent=mode==='manual'?'导入译文':paused?'继续翻译':running?'暂停':'重试未译句';
   $('check').hidden=!flags;
@@ -653,6 +654,39 @@ function showMode(){
 function link(text,href,cls='call'){
   const a=el('a',cls,text);a.href=href;a.rel='noopener noreferrer';a.target='_blank';return a;
 }
+function choosePack(){
+  $('packPicker').value='';$('packPicker').click();
+}
+function openPack(){
+  const body=panel('pack','导入离线语言包');
+  body.append(el('p','','如果已有「对读离线版.html」，选中它就能省去首次下载。对读只在这台设备上读取并核对语言包，不上传文件。'),
+    el('p','','没有离线文件也可以继续等浏览器下载。已经下载完的部分会保存在本机。'));
+  const bar=el('div','modalFoot');
+  const tip=el('p');tip.setAttribute('role','status');tip.id='packFeedback';
+  bar.append(button('返回阅读','textButton',closeDialogs),button('选择对读离线版.html','primary',choosePack));
+  body.append(tip,bar);
+}
+$('packPicker').addEventListener('change',async event=>{
+  const file=event.target.files?.[0];if(!file)return;
+  const tip=$('packFeedback');
+  const text=msg=>{if(tip?.isConnected){tip.textContent=msg;}else toast(msg,4200);};
+  const previous=article;
+  text('正在本机校验语言包…');
+  try{
+    await WebReader.importPack(file);
+    if($('panel').dataset.tab==='pack'&&$('panel').open)$('panel').close();
+    if(article===previous&&article&&mode==='browser'&&(browserProgress||runIssue)){
+      job++;running=false;paused=false;browserProgress='';runIssue='';
+      TranslatorKit.resetLocal();
+      for(const u of units){delete u.part.busy;delete u.part.error;}
+      startTranslation();
+    }
+    toast('语言包已在浏览器里就绪');
+    if(!article&&mode==='browser')$('modeHint').textContent='已导入英中语言包，可以开始阅读。';
+  }catch(e){text(shortErr(e));}
+  finally{event.target.value='';}
+});
+
 function enginePanel(where,preferred=mode){
   const dialog=$('engines');
   if(dialog.open)return;
@@ -664,7 +698,7 @@ function enginePanel(where,preferred=mode){
     b.append(el('strong','',title),el('span','',sub));choices.append(b);
   }
   if(access.allowed)choice('gpt','个人 GPT · GPT-5.4 mini','结合上下文逐句翻译，适合技术长文、评论和口语。使用你自己的 API 额度。');
-  choice('browser','浏览器翻译','不用账号或 API 密钥。优先使用已就绪的内置英中翻译，否则加载约 57 MB 的 Mozilla 语言包。');
+  choice('browser','浏览器翻译',WebReader.standalone?'内置英中语言包。粘贴英文即可离线翻译。':'无需账号或 API 密钥。优先使用已就绪的内置英中翻译，否则下载约 57 MB 的 Mozilla 语言包。');
   choice('manual','用 ChatGPT 或 Gemini 精译','复制带编号的英文和翻译要求，交给自己的 AI 会话，再粘回译文。按编号自动对齐，不调用本站 API 翻译。');
   function accept(retranslate=false){
     dialog.close();
@@ -691,6 +725,7 @@ function enginePanel(where,preferred=mode){
   function redraw(){
     for(const b of choices.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.engine===selected));
     note.replaceChildren(doc.createTextNode(selected==='gpt'?'只有你登录后才能使用。发送正文和标题给 OpenAI，会消耗额度。':selected==='manual'?'复制前请确认内容适合交给外部服务。译文只在当前浏览器内对齐。':'翻译在浏览器中完成。粘贴的正文不会上传。'));
+    if(selected==='browser'&&!WebReader.standalone)note.append(' ',button('导入离线语言包','textButton',()=>{dialog.close();openPack();}));
     if(access.signin){
       const a=link('站主登录',access.signin);a.target='_top';note.append(' ',a);
     }
@@ -916,6 +951,7 @@ function polishPanel(requested){
 
 
 const actions={
+  loadPack:openPack,
   open:()=>showForm(),pasteBody:()=>showForm(),history:historyPanel,search:openFind,stars:()=>starred(false),help,type:preferences,
   save:()=>save(),sentence:()=>switchMode('sentence'),paragraph:()=>switchMode('paragraph'),
   larger:()=>changeSize(1),smaller:()=>changeSize(-1),reset:()=>changeSize(null),

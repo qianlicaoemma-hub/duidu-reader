@@ -137,5 +137,36 @@ function receive(onText){
   from.postMessage('duidu-reader-ready-v1','*');
   setTimeout(()=>{window.removeEventListener('message',accept);if(window.opener===from)window.opener=null;},45000);
 }
-globalThis.WebReader=Object.freeze({hosted,standalone,permitted,cleanHTML,read,bookmark,receive});
+// Read data, never code, from an existing standalone copy. File contents stay
+// on the device. Pin all digests here as well, so this path can work offline.
+const languageAssets={"model":"4e5accc141373565ddc8fa1565bceaa8d0c3482a82cab8131c719ebcc6c2157c","srcvocab":"bd9b65504acc6d9726dd281f7defc2adb7c2c22d0688fe2f84697de25197c8c5","trgvocab":"aded6993c36e440284d11cec3f6b8aef9c0e43188a772d80be342a713adf223d","lex":"4a5e5827788060f1d718a8132b69440929387514a045796e9b77f935db68c055","engine":"a3a89d9ad0a4ed8f27bf3e403701b23f5709816f6376438503f2fa5b0182c2dc"};
+async function importPack(file) {
+  if(!file||file.size<70000000||file.size>84000000)throw Error('请选择完整的「对读离线版.html」。');
+  if(!self.caches)throw Error('这个浏览器无法保存语言包。可以直接双击离线版阅读。');
+  const startMark='\nconst documentData=',endMark=';</scr'+'ipt>';
+  const contents=await file.text();
+  const at=contents.indexOf(startMark),end=contents.indexOf(endMark,at);
+  if(at<0||end<=at)throw Error('找不到语言包，请选择「对读离线版.html」。');
+  let json;
+  try{json=JSON.parse(JSON.parse(contents.slice(at+startMark.length,end)));}catch{}
+  if(!json||typeof json!=='object')throw Error('没有找到有效的离线语言包。');
+  const weights=[];
+  for(const [key,hash] of Object.entries(languageAssets)){
+    let data;
+    try{
+      const bin=atob(json[key]);
+      data=new Uint8Array(bin.length);
+      for(let i=0;i<data.length;i++)data[i]=bin.charCodeAt(i);
+    }catch{throw Error('语言包不完整。请重新选择文件。');}
+    const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),x=>x.toString(16).padStart(2,'0')).join('');
+    if(digest!==hash)throw Error('语言包版本不匹配，保留原有翻译。');
+    weights.push([hash,data]);
+  }
+  try {
+    const cache=await caches.open('duidu-en-zh-2');
+    for(const [hash,bytes] of weights)await cache.put(new URL('./mt/data/'+hash,location.href).href,new Response(bytes));
+  }catch{throw Error('浏览器存储空间不足，请直接打开离线版。');}
+}
+
+globalThis.WebReader=Object.freeze({importPack,hosted,standalone,permitted,cleanHTML,read,bookmark,receive});
 })();

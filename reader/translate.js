@@ -75,7 +75,7 @@ async function localProvider(){
 function mozilla(texts) {
   if(!worker) {
     const embedded=document.getElementById('embeddedEngine');
-    const url=embedded?URL.createObjectURL(new Blob([embedded.textContent],{type:'application/javascript'})):'./mt/worker.js?v=2.2.0';
+    const url=embedded?URL.createObjectURL(new Blob([embedded.textContent],{type:'application/javascript'})):'./mt/worker.js?v=2.3.0';
     worker=new Worker(url);
     if(embedded)setTimeout(()=>URL.revokeObjectURL(url),30000);
     worker.onerror=()=>resetWorker('浏览器未能启动翻译，请刷新页面或用「AI 精译」。');
@@ -220,5 +220,5 @@ async function run(group,engine,all,refine=false) {
   }
   return output.map((list,i)=>verify(group[i],list.every(Boolean)?list.join(''):'',origin));
 }
-globalThis.TranslatorKit=Object.freeze({itemsFor,warning,run,signal,nextGroup,verify});
+globalThis.TranslatorKit=Object.freeze({itemsFor,warning,run,signal,nextGroup,verify,resetLocal:()=>resetWorker('语言包已更换。')});
 })();
