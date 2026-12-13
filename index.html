@@ -7,7 +7,7 @@
 <title>对读 · 英中对照阅读</title>
 <meta name="duidu-mode" content="pages"><link rel="icon" href="./favicon.svg">
 <link rel="stylesheet" href="./reader/reader.css?v=1cd2611e20">
-<link rel="stylesheet" href="./reader/web.css?v=ca2b2431e3">
+<link rel="stylesheet" href="./reader/web.css?v=79f7698dfd">
 </head><body><div id="duidu" class="welcome">
   <header id="top">
     <div class="toolbar">
@@ -49,7 +49,7 @@
 <section id="empty" aria-label="开始阅读">
   <div class="intro">
     <div><h1>读英文，<em>逐句对照</em></h1>
-    <p>左边读原文，右边看中文。随时切换整段，读回上下文。</p></div>
+    <p>粘贴链接或英文，边翻边读。每句中文都和原文对齐。</p></div>
     <svg class="folio" width="168" height="88" viewBox="0 0 168 88" fill="none" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
       <g transform="rotate(-7 84 44)">
         <path d="M13 15 Q50 7 84 25 Q109 10 153 16 L153 75 Q114 70 84 82 Q50 68 13 75 Z" fill="var(--accent)" stroke="var(--accent)" stroke-width="3"/>
@@ -64,9 +64,9 @@
     </svg>
   </div>
   <div class="compose">
-    <textarea id="startInput" rows="3" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="英文网页链接或正文" placeholder="粘贴英文网页链接，或直接粘贴英文正文…"></textarea>
+    <textarea id="startInput" rows="3" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="英文网页链接或正文" placeholder="粘贴英文网址或正文，自动开始对读…"></textarea>
     <div class="composeBar">
-      <button id="startEngine" class="engineChoice" data-icon="chip"><span id="startMode">浏览器翻译</span><span class="chev" aria-hidden="true"></span></button>
+      <button id="startEngine" class="engineChoice" data-icon="chip"><span id="startMode">自动翻译</span><span class="chev" aria-hidden="true"></span></button>
       <button id="clearDraft" title="清空" class="icon" aria-label="清空" data-icon="close" hidden></button>
       <button class="primary" id="begin" disabled>开始对读</button>
     </div>
@@ -74,10 +74,14 @@
   <p id="startError" role="alert" hidden></p>
   <div class="subActions">
     <button id="demo" data-icon="book">试读 Ian Duncan 的文章</button>
-    <span class="subTools"><button id="capture" data-icon="bookmark">收取网页</button>
+    <span class="subTools"><button id="capture" data-icon="bookmark">一键读网页</button>
     <button id="privacy" data-icon="lock">翻译与隐私</button></span>
   </div>
   <div class="modeInfo"><span id="modeHint" role="status"></span><button id="aiChoice" hidden>用 ChatGPT 或 Gemini 精译</button></div>
+  <div id="quickStart" hidden>
+    <a class="bookmarkTag" id="bookmarklet" draggable="true" title="拖到书签栏，在英文文章里点击" data-icon="book">对读这页</a>
+    <div><strong>拖到书签栏，以后点一下就能读</strong><p>在英文网页上点这个书签，自动对照翻译。选中一段，就只读那一段。</p></div>
+  </div>
   <section class="specimen" aria-label="对照示例">
     <div class="specHead"><span>对照示例</span><button id="swapExample" data-icon="refresh">换一组</button></div>
     <div id="parallelText"></div>
@@ -97,15 +101,15 @@
     </article>
   </main>
   <footer id="status">
-    <div><button id="device" title="选择翻译方式" data-icon="chip"><span id="engineName">浏览器翻译</span><span class="chev"></span></button><span class="tinySep"></span><span id="translationStatus" role="status">就绪</span><button id="control" hidden></button><button id="loadPack" hidden>导入语言包</button></div>
+    <div><button id="device" title="选择翻译方式" data-icon="chip"><span id="engineName">自动翻译</span><span class="chev"></span></button><span class="tinySep"></span><span id="translationStatus" role="status">就绪</span><button id="control" hidden></button><button id="loadPack" hidden>导入语言包</button></div>
     <div><button id="check" hidden></button><span id="location"></span><button id="help" data-icon="keys" title="快捷键与使用说明" aria-label="快捷键与使用说明"></button></div>
   </footer>
 
   <dialog id="composer">
     <div class="modalHead"><h2>读一篇新文章</h2><button class="icon" data-close data-icon="close" aria-label="关闭"></button></div>
-    <textarea id="draft" rows="6" aria-label="网址或正文" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="粘贴英文网页链接，或直接粘贴英文正文…"></textarea>
+    <textarea id="draft" rows="6" aria-label="网址或正文" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="粘贴英文网址或正文，自动开始对读…"></textarea>
     <p id="error" role="alert" hidden></p>
-    <div class="fineprint" id="notice">网页需要登录时，请粘贴在原网页能看到的正文。</div>
+    <div class="fineprint" id="notice">也可以用「对读这页」书签，直接读当前网页或选中的英文。</div>
     <button id="dialogEngine" class="engineChoice" data-icon="chip"><span id="dialogMode"></span><span class="chev"></span></button>
     <div class="modalFoot"><button id="sample" class="textButton">试读 Ian Duncan 的文章</button><button id="submit" class="primary">开始对读 <kbd>⌘ ↵</kbd></button></div>
   </dialog>
@@ -130,8 +134,8 @@
 </div><noscript>对读需要 JavaScript 才能处理文章。</noscript>
 <script src="./vendor/Readability.js?v=34dcab3d08"></script>
 <script src="./reader/article.js?v=6744e92ca3"></script>
-<script src="./reader/translate.js?v=e27cc96942"></script>
-<script src="./reader/direct.js?v=bd21457893"></script>
+<script src="./reader/translate.js?v=facd3da5ab"></script>
+<script src="./reader/direct.js?v=e011b336a1"></script>
 <script src="./reader/browser.js?v=dfd253ef4c"></script>
-<script src="./reader/reader.js?v=9876a5982d"></script>
+<script src="./reader/reader.js?v=ff6fa57326"></script>
 </body></html>

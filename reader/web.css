@@ -141,3 +141,22 @@ html:has(dialog[open]){overflow:hidden}
 @media(max-width:390px){.subActions button{font-size:.80rem}#privacy{display:none}}
 
 #loadPack{font-size:inherit;color:var(--accent);padding:2px 3px;line-height:1.5}#status>div:first-child{flex-wrap:wrap}#packFeedback{color:var(--accent)}#panel[data-tab=pack] .modalFoot{gap:14px}#panelBody .primary{white-space:normal}
+
+/* The bookmark is part of the reading action, not a separate setup page. */
+#quickStart{display:flex;align-items:center;gap:19px;margin:23px 3px 0;padding:18px 0;border-block:1px solid var(--line)}
+#quickStart[hidden]{display:none}
+#quickStart strong{font-size:.97rem;font-weight:560}
+#quickStart p{margin:4px 0 0;color:var(--muted);font-size:.86rem;line-height:1.65}
+.bookmarkTag{display:inline-flex;align-items:center;gap:7px;flex:none;padding:11px 22px 11px 13px;background:var(--mist);color:var(--accent);text-decoration:none;font-size:.96rem;font-weight:590;cursor:grab;clip-path:polygon(0 0,100% 0,calc(100% - 9px) 50%,100% 100%,0 100%);border-radius:6px 0 0 6px}
+.bookmarkTag .glyph{width:18px;height:18px}
+.bookmarkTag:hover,.bookmarkTag:focus-visible{color:white;background:var(--accent)}
+.bookmarkTag:active{cursor:grabbing}
+#quickStart:not([hidden])+.specimen{margin-top:32px}
+#duidu:not(.welcome) #polish{display:inline-flex;align-items:center;gap:5px}
+@media (min-width:800px) and (max-width:1000px){#duidu:not(.welcome) #polish span{display:inline}}
+@media (max-width:630px){
+ #quickStart{gap:12px;align-items:baseline;margin-top:18px;padding:12px 0}
+ #quickStart p{font-size:.81rem}#quickStart strong{font-size:.88rem}
+ .bookmarkTag{font-size:.86rem;gap:5px;padding:9px 17px 9px 9px}
+}
+@media (max-width:520px){#quickStart{display:none}#startInput{min-height:102px}.intro p{line-height:1.55}#quickStart:not([hidden])+.specimen{margin-top:22px}}

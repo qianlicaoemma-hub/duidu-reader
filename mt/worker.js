@@ -115,7 +115,7 @@ self.onmessage=async({data})=>{
   try {
     start??=initialize();
     const translate=await start;
-    const translations=translate(data.texts);
+    const translations=data.texts.length?translate(data.texts):[];
     postMessage({type:'result',id:data.id,translations});
   }catch(error){
     const message=String(error?.message||'');

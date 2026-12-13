@@ -78,7 +78,7 @@ async function direct(input,signal,timeout=14000) {
     clearTimeout(timer);signal.removeEventListener('abort',stop);
   }
 }
-const helpText='原网站不允许直接读，或连接暂时中断。请打开原文复制正文，也可以用「收取网页」书签。';
+const helpText='原网站不允许直接读，或连接暂时中断。请打开原文复制正文，也可以在原网站点「对读这页」书签。';
 async function read(value,signal,server){
   const url=permitted(value);
   if(hosted){
@@ -95,21 +95,60 @@ async function read(value,signal,server){
     throw Error(helpText);
   }
 }
-// Runs only when the reader deliberately clicks the saved bookmark on a page.
-// The visible selection or article travels between two local tabs. The reader
-// always shows the text for review before translation.
+// This self-contained function is the bookmark. It sends *only* visible text
+// to a dedicated reader tab. Never send markup, cookies or the original URL.
 function collect(target){
-  const u=new URL(target);
+  const site=new URL(target);
   const selection=String(window.getSelection()||'').trim();
-  const article=[...document.querySelectorAll('article,[itemprop="articleBody"],[role="article"],main,[role="main"],.post-content,.article-body,.entry-content')].filter(n=>n.innerText?.trim().length>90).sort((a,b)=>b.innerText.length-a.innerText.length)[0];
-  const pageText=selection||article?.innerText?.trim();
-  if(!pageText||pageText.length>200000){alert('请选中要读的英文，再点一下书签。每次最多 20 万个字符。');return;}
-  const output=selection||pageText.startsWith(document.title.trim())?pageText:'# '+document.title.trim()+'\n\n'+pageText;
-  const tab=window.open(u.href,'_blank');
-  if(!tab){alert('未打开对读。请允许打开新标签页，或直接复制英文。');return;}
+  let output=selection;
+  if(!output){
+    const ignore='nav,footer,form,button,dialog,textarea,input,select,[contenteditable],[aria-hidden=true],[hidden],[inert],[role=navigation],[role=dialog],[role=button],.ad,.ads,.byline,.post-meta,.cover-credit,.comments,.more-reading,.related-posts,.newsletter-signup,.author-bio,aside.author,.sidebar,script,style,noscript';
+    const shown=n=>n&&!n.closest(ignore)&&n.getClientRects().length&&getComputedStyle(n).visibility==='visible';
+    const words=n=>shown(n)?n.innerText.trim():'';
+    const largest=q=>[...document.querySelectorAll(q)].filter(shown).map(n=>[n,words(n).length]).filter(a=>a[1]>90).sort((a,b)=>b[1]-a[1])[0]?.[0];
+    const root=largest('article,[role=article]')||largest('[itemprop=articleBody],.post-content,.entry-content,.article-body')||largest('main,[role=main]')||document.body;
+    const h=root.querySelector('h1')||document.querySelector('main h1,h1');
+    const title=(words(h)||document.title.trim()).replace(/\s+/g,' ');
+    const lines=[];
+    const lead=[...document.querySelectorAll('p.lede,p.lead,.post-subtitle,.article-dek,.article-subtitle,.subheadline,header .subtitle,h1+p')];
+    for(const n of lead)if(!root.contains(n)&&n.compareDocumentPosition(root)&4&&words(n).length>=45&&!lines.includes(words(n)))lines.push(words(n));
+    const block='p,h1,h2,h3,h4,h5,h6,pre,blockquote,li,figcaption,dt,dd,tr';
+    const walk=n=>{
+      if(!shown(n))return;
+      if(n===h)return;
+      if(n.matches(block)&&!n.querySelector(ignore)&&!n.querySelector('p,li,pre,tr')){
+        const t=words(n);
+        if(!t||t===title)return;
+        lines.push(n.matches('pre')?'~~~\n'+t+'\n~~~':(n.matches('h1,h2,h3,h4,h5,h6')?'## ':n.matches('li')?'- ':n.matches('blockquote')?'> ':'')+t);
+        return;
+      }
+      if(!n.querySelector(block+','+ignore)&&!n.matches('body,main,article')){
+        const t=words(n);
+        if(t&&t!==title&&(t.length>40||n.matches('div,section')))lines.push(t);
+        return;
+      }
+      let line='';
+      const flush=()=>{if(line.trim()&&line.trim()!==title)lines.push(line.trim());line='';};
+      for(const c of n.childNodes){
+        if(c.nodeType===3){line+=c.nodeValue;continue;}
+        if(c.nodeType!==1)continue;
+        if(c.tagName==='BR'){flush();continue;}
+        if(!shown(c))continue;
+        if(c.matches(block+',div,section,article,main,header,ul,ol,table,figure')||c.querySelector(block+','+ignore)){
+          flush();walk(c);
+        }else line+=words(c);
+      }
+      flush();
+    };
+    walk(root);
+    if(lines.length)output=(title?'# '+title+'\n\n':'')+lines.join('\n\n');
+  }
+  if(!output||output.length>200000){alert('请选中想读的英文，再点「对读这页」。一次最多 20 万个字符。');return;}
+  const tab=window.open(site.href,'_blank');
+  if(!tab){alert('浏览器没有打开新标签页。请允许弹窗，或把正文粘贴到对读。');return;}
   const accept=e=>{
-    if(e.source!==tab||e.origin!==u.origin||e.data!=='duidu-reader-ready-v1')return;
-    tab.postMessage({kind:'duidu-capture-v1',text:output},u.origin);
+    if(e.source!==tab||e.origin!==site.origin||e.data!=='duidu-reader-ready-v1')return;
+    tab.postMessage({kind:'duidu-capture-v1',text:output,selected:!!selection},site.origin);
     window.removeEventListener('message',accept);
   };
   window.addEventListener('message',accept);
@@ -118,24 +157,29 @@ function collect(target){
 function bookmark(){
   if(standalone)return '';
   const url=new URL(location.href);url.search='';url.hash='#capture';
-  const action='('+collect.toString()+')('+JSON.stringify(url.href)+');void 0';
+  const action='('+collect.toString().replace(/\n\s*/g,' ')+')('+JSON.stringify(url.href)+');void 0';
   return 'javascript:'+encodeURIComponent(action).replace(/'/g,'%27');
 }
-function receive(onText){
-  if(!window.opener||location.hash!=='#capture')return;
+function receive(onText,failed=()=>{}){
+  if(location.hash!=='#capture')return;
   const from=window.opener;
+  const reset=()=>{
+    if(window.opener===from)window.opener=null;
+    if(location.hash==='#capture')history.replaceState(null,'',location.pathname);
+  };
+  if(!from){reset();failed();return;}
+  let timer;
   const accept=e=>{
     if(e.source!==from||e.data?.kind!=='duidu-capture-v1'||!/^https?:\/\//i.test(e.origin))return;
     const text=e.data.text;
     if(typeof text!=='string'||text.length>200000||!text.trim())return;
-    window.removeEventListener('message',accept);
-    window.opener=null;
-    history.replaceState(null,'',location.pathname);
-    onText(text);
+    clearTimeout(timer);window.removeEventListener('message',accept);
+    const current=location.hash==='#capture';
+    reset();if(current)onText(text,e.data.selected===true);
   };
   window.addEventListener('message',accept);
+  timer=setTimeout(()=>{window.removeEventListener('message',accept);const current=location.hash==='#capture';reset();if(current)failed();},7000);
   from.postMessage('duidu-reader-ready-v1','*');
-  setTimeout(()=>{window.removeEventListener('message',accept);if(window.opener===from)window.opener=null;},45000);
 }
 // Read data, never code, from an existing standalone copy. File contents stay
 // on the device. Pin all digests here as well, so this path can work offline.

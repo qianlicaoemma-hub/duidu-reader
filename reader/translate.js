@@ -72,10 +72,16 @@ async function localProvider(){
   }catch{}
   return 'mozilla';
 }
+async function warm(){
+  try{
+    const origin=await(ready??=localProvider());
+    if(origin==='mozilla'&&!worker)await mozilla([]);
+  }catch{ /* Normal user requests retain the worker's retry path. */ }
+}
 function mozilla(texts) {
   if(!worker) {
     const embedded=document.getElementById('embeddedEngine');
-    const url=embedded?URL.createObjectURL(new Blob([embedded.textContent],{type:'application/javascript'})):'./mt/worker.js?v=2.3.0';
+    const url=embedded?URL.createObjectURL(new Blob([embedded.textContent],{type:'application/javascript'})):'./mt/worker.js?v=2.4.0';
     worker=new Worker(url);
     if(embedded)setTimeout(()=>URL.revokeObjectURL(url),30000);
     worker.onerror=()=>resetWorker('浏览器未能启动翻译，请刷新页面或用「AI 精译」。');
@@ -127,6 +133,11 @@ function understandable(u,x) {
     .replace(/\bdead right\b/gi,'absolutely right')
     .replace(/\bdead wrong\b/gi,'completely wrong')
     .replace(/\bsitting at the keyboard\b/gi,'using the computer')
+    .replace(/\bhand[- ]assembl(e|ed|ing)\s+(x86(?:-64)?|arm(?:64)?|RISC-V)\b/gi,(_,verb,arch)=>({e:'translate ',ed:'translated ',ing:'translating '})[verb.toLowerCase()]+arch+' assembly instructions into machine code by hand')
+    .replace(/\broll(?:s|ed|ing)? back (?:a |the )?(?:deploy(?:ment)?|release|update|change)\b/gi,m=>/^rolled/i.test(m)?'reverted the software change':/^rolling/i.test(m)?'reverting the software change':'revert the software change')
+    .replace(/\bgreen[- ]?lit\b/gi,'approved')
+    .replace(/\b(on[- ]call) engineer(s?)\b/gi,'engineer$2 on duty')
+    .replace(/\b(?:cutting corners)\b/gi,'skipping important steps to save time')
     .replace(/\btribal knowledge\b/gi,'unwritten knowledge shared inside the team')
     .replace(/\bmental model\b/gi,'clear understanding of how it works')
     .replace(/\b(?:keep|keeping) (?:my|your|our|their|his|her) fingers crossed\b/gi,'hope for the best')
@@ -146,8 +157,9 @@ function polish(u,result) {
   if(/\b(?:shipped|released) (a |the )?patch\b/i.test(u.part.text))zh=zh.replace(/(?:寄|发布|发行)了(?:一片|一个|一块)?补丁/g,'发了个补丁');
   if(workTicket(u))zh=zh.replace(/^此工单/,'这张工单').replace(/工单仍然开张/g,'工单还没处理完');
   if(u.tech&&/\bbugs?\b/i.test(u.part.text)&&!/(security|vulnerabilit|exploit)/i.test(u.part.text))zh=zh.replace(/漏洞/g,'程序错误').replace(/该软件有程序错误/g,'这个软件出了点问题').replace(/修复了这个程序错误/g,'修好了这个问题');
-  if(u.tech)zh=zh.replace(/大型语言模型|大型語言模型|大规模语言模型/g,'大语言模型')
+  if(u.tech)zh=zh.replace(/大型语言模型|大型語言模型|大规模语言模型|庞大的语言模式/g,'大语言模型')
     .replace(/代码合并要求/g,'代码合并请求').replace(/国家机器/g,/\bstate machines?\b/i.test(u.part.text)?'状态机':'国家机器');
+  if(u.tech&&/\bhand[- ]assembl(?:e|ed|ing)\b/i.test(u.part.text))zh=zh.replace(/组装指令|装配指令/g,'汇编指令').replace(/机器代码/g,'机器码');
   if(u.bi===-1&&!/[.!?]$/.test(u.part.text))zh=zh.replace(/。$/,'');
   if(/\bwho (?:give|gives) a (?:shit|damn)\b/i.test(u.part.text))zh=zh.replace(/认真对待(?:自己)?工作的/g,'做事上心的');
   zh=zh.replace(/并就收工了/g,'就收工了').replace(/存在程序错误/g,'出了点问题').replace(/该软件出了点/g,'这个软件出了点').replace(/([。！？])\1+/g,'$1');
@@ -220,5 +232,5 @@ async function run(group,engine,all,refine=false) {
   }
   return output.map((list,i)=>verify(group[i],list.every(Boolean)?list.join(''):'',origin));
 }
-globalThis.TranslatorKit=Object.freeze({itemsFor,warning,run,signal,nextGroup,verify,resetLocal:()=>resetWorker('语言包已更换。')});
+globalThis.TranslatorKit=Object.freeze({itemsFor,warning,run,warm,signal,nextGroup,verify,resetLocal:()=>resetWorker('语言包已更换。')});
 })();
