@@ -175,7 +175,7 @@ function receive(onText,failed=()=>{}){
     if(typeof text!=='string'||text.length>200000||!text.trim())return;
     clearTimeout(timer);window.removeEventListener('message',accept);
     const current=location.hash==='#capture';
-    reset();if(current)onText(text,e.data.selected===true);
+    reset();if(current)onText(text,e.data.selected===true,e.origin);
   };
   window.addEventListener('message',accept);
   timer=setTimeout(()=>{window.removeEventListener('message',accept);const current=location.hash==='#capture';reset();if(current)failed();},7000);

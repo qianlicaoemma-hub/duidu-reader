@@ -52,6 +52,11 @@ const pauseFrame=()=>new Promise(r=>requestAnimationFrame(()=>r()));
 let prefs={size:0,mode:'sentence',skin:'day',face:'sans',remember:true};
 let browserProgress='',mode='browser',access={allowed:false}, recent=[], article=null, units=[], index=new Map(), rowFor=new Map(), sectionUnits=[],exportStyle='';
 let draftEngine=null,autoTimer,booted=false;
+const personal=globalThis.DuiduPersonal;
+const alternates=new WeakMap(),captureOrigins=new WeakMap();
+const compareButton=button('对比 GPT 译文','textButton',()=>comparePersonal(),'spark');
+compareButton.hidden=true;
+$('meta').after(compareButton);
 let current=-1,seq=0,job=0,requestID=0,activeFetch=false,paused=false,running=false,runIssue='';
 let activeEdit=null,retrySeq=0,toastTimer,cacheTimer,storePaused=false,saveFault=false,selectedPart=-1;
 let searchTerm='',found=[],foundIndex=-1,scrollFrame=0,holding=false;
@@ -322,15 +327,19 @@ function updateStatus() {
   else if(paused)label='已暂停 · '+label;
   else if(failed)label+=' · '+failed+' 处未译';
   if(!activeFetch&&!paused&&running&&mode==='browser'&&browserProgress)label=browserProgress;
+  if(!activeFetch&&!paused&&running&&access.personal&&mode==='gpt')label='正在用 GPT 精译全文…';
   if(mode==='manual'&&missing)label='等待导入 · '+label;
   $('translationStatus').textContent=label;
   const notice=runIssue||(mode==='manual'&&missing?'请选择「AI 精译」，复制原文并粘回带编号的译文。':'');
   $('translationNote').hidden=!notice;$('issueText').textContent=notice;
   const first=units.find(u=>u.part.zh&&!u.part.skip&&u.part.origin);
   const imported=first&&!missing&&units.every(u=>u.part.skip||u.part.edited||['gpt','imported'].includes(u.part.origin));
-  $('engineName').textContent=imported?'已精译':mode==='browser'&&first&&['mozilla','chrome'].includes(first.part.origin)?originName(first.part.origin):modeName(mode);
+  const fromGpt=imported&&units.some(u=>!u.part.skip&&u.part.origin==='gpt');
+  $('engineName').textContent=fromGpt?'GPT-5.4 mini':imported?'已精译':mode==='browser'&&first&&['mozilla','chrome'].includes(first.part.origin)?originName(first.part.origin):modeName(mode);
+  compareButton.hidden=!access.personal||!imported||running||(!alternates.has(article)&&fromGpt);
+  compareButton.textContent=fromGpt?'查看之前的精译':'对比 GPT 译文';
   $('loadPack').hidden=WebReader.standalone||mode!=='browser'||!missing||!(runIssue||browserProgress);
-  $('control').hidden=!(missing||failed) || activeFetch;
+  $('control').hidden=!(missing||failed) || activeFetch || (running&&access.personal&&mode==='gpt');
   $('control').textContent=mode==='manual'?'导入译文':paused?'继续翻译':running?'暂停':'重试未译句';
   $('check').hidden=!flags;
   $('check').textContent=flags+' 处待核对';
@@ -366,11 +375,80 @@ function positionAware(queue) {
   const first=mode==='browser'&&start===0&&queue[0]?.idx<=1;
   return TranslatorKit.nextGroup(queue.slice(start,start+(first?2:14)),mode);
 }
+function confirmPersonal(quote,serial){
+  const source=captureOrigins.get(article);
+  const canRemember=source?.startsWith('https://')&&!!quote.session&&!quote.seen;
+  const consentKey='duidu-session-hosts-1';
+  let settings={session:quote.session,sites:[]};
+  if(canRemember)try{
+    const saved=JSON.parse(localStorage.getItem(consentKey));
+    if(saved?.session===quote.session&&Array.isArray(saved.sites))settings=saved;
+    if(settings.sites.includes(source))return Promise.resolve(true);
+  }catch{}
+  return new Promise(resolve=>{
+    const box=$('panel'),b=panel('budget','用 GPT 精译这篇？');
+    b.append(el('p','',titleOf(article)),el('p','',annotation()+'。正文和标题将通过你的 Mac 交给 OpenAI，使用 GPT-5.4 mini。'));
+    const max=(Math.ceil(quote.ceiling/100)/10000).toFixed(4);
+    b.append(el('p','', (quote.seen?'本次已翻译过相同内容，重新提交会再次计费。':'')+'预计最多 '+max+' 美元。'));
+    const trust=el('input');trust.type='checkbox';
+    if(canRemember){
+      const line=el('label','allowSite');
+      line.append(trust,doc.createTextNode('本次预算内，允许 '+new URL(source).hostname+' 的新文章直接精译，单篇最多 0.10 美元。仅勾选信任的网站。'));
+      b.append(line);
+    }
+    const actions=el('div','modalFoot');
+    box.addEventListener('close',()=>resolve(false),{once:true});
+    actions.append(button('取消','textButton',()=>box.close()),button('确认精译','primary',e=>{
+      if(!e.isTrusted||serial!==job)return;
+      if(canRemember&&trust.checked)try{
+        settings.sites.push(source);localStorage.setItem(consentKey,JSON.stringify(settings));
+      }catch{}
+      resolve(true);box.close();
+    }));b.append(actions);
+  });
+}
+function comparePersonal(){
+  if(!access.personal||!article||running)return;
+  const prior=article;
+  if(alternates.has(prior)){useArticle(alternates.get(prior));return;}
+  const copy=structuredClone(prior);
+  for(const b of [copy.title,...copy.blocks].filter(Boolean))for(const p of b.parts){
+    if(!p.skip&&!p.edited){delete p.zh;delete p.error;delete p.origin;delete p.warning;}
+  }
+  delete copy.url;delete copy.id;delete copy.original;delete copy.resumeOnly;
+  copy.capture='GPT 对照副本';copy.engine='gpt';
+  alternates.set(copy,prior);alternates.set(prior,copy);
+  useArticle(copy);
+}
+async function personalTranslation(serial,queue){
+  const active=article;
+  updateStatus();
+  try{
+    const result=await personal.translate(units,quote=>serial===job?confirmPersonal(quote,serial):false);
+    if(serial!==job||article!==active)return;
+    const map=new Map(result.translations.map(v=>[v.id,v.zh]));
+    const values=queue.map(u=>TranslatorKit.verify(u,map.get(u.idx),'gpt'));
+    if(values.some(r=>r.error))throw Error('有句子需要核对，已保留原稿。');
+    finishBatch(queue,values);
+    if(result.reused)toast('已使用本机保存的 GPT 译文，没有重复扣费。');
+    else if(result.usage)toast('GPT 精译完成，估算费用 '+result.usage.estimateUSD.toFixed(4)+' 美元。',6000);
+  }catch(e){
+    if(serial!==job||article!==active)return;
+    for(const u of queue)if(recover(u.part))repaint(u);
+    paused=true;runIssue=shortErr(e);
+  }finally{
+    if(serial===job&&article===active){
+      running=false;updateStatus();progress();scheduleCache(120);
+      if(paused&&alternates.has(article)){compareButton.hidden=false;compareButton.textContent='回到之前的精译';}
+    }
+  }
+}
 async function startTranslation() {
   if(!article || running)return;
   const serial=++job;
   paused=false;running=true;runIssue='';
   const queue=units.filter(u=>!u.part.zh&&!u.part.skip&&!u.part.error);
+  if(access.personal&&mode==='gpt'&&queue.length)return personalTranslation(serial,queue);
   let lastSave=Date.now(), consecutive=0;
   while(queue.length>0 && !paused && serial===job) {
     const group=positionAware(queue);
@@ -484,7 +562,7 @@ async function reuseEdition(a) {
 }
 async function read(raw,force=false,options={}) {
   clearTimeout(autoTimer);
-  const requested=options.capture?'browser':options.engine||($('composer').open?draftEngine:mode)||'browser';
+  const requested=options.capture?(access.personal?defaultEngine():'browser'):options.engine||($('composer').open?draftEngine:mode)||'browser';
   let t=raw.trim();
   if(!t){showForm('','请先粘贴英文网页链接或正文。');return;}
   $('startError').hidden=true;
@@ -529,7 +607,16 @@ async function read(raw,force=false,options={}) {
     if(a.blocks.reduce((v,b)=>v+b.parts.length,0)>8000)throw Error('这篇文章超过 8,000 个对照单元，请分段粘贴阅读。');
     if(a.blocks.reduce((v,b)=>v+b.text.length,0)>200000)throw Error('这篇文章过长，请分段粘贴需要的部分。');
     if(requested==='gpt'&&!access.allowed)throw Error('当前账号没有个人 GPT 权限。请切换翻译方式。');
-    if(options.capture==='网页正文')await reuseEdition(a);
+    if(options.capture&&options.source&&access.personal)captureOrigins.set(a,options.source);
+    if(options.capture==='网页正文'){
+      await reuseEdition(a);
+      if(requested==='gpt')for(const u of TranslatorKit.itemsFor(a)){
+        const p=u.part;
+        if(!p.edited&&!p.skip&&['chrome','mozilla'].includes(p.origin)){
+          delete p.zh;delete p.warning;delete p.origin;
+        }
+      }
+    }
     if(version!==requestID)return;
     a.engine=requested;
     activeFetch=false;busyForm(false);closeDialogs();
@@ -548,7 +635,7 @@ function edit(u) {
   closeDialogs();
   activeEdit=u;retrySeq++;$('editTitle').textContent=u.idx?'修订第 '+u.idx+' 句':'修订标题';
   $('editSource').textContent=u.part.text;
-  $('again').hidden=mode==='manual';$('again').disabled=false;$('again').replaceChildren(svg('refresh'),'换个译法');
+  $('again').hidden=mode==='manual'||(mode==='gpt'&&access.personal);$('again').disabled=false;$('again').replaceChildren(svg('refresh'),'换个译法');
   $('revision').value=u.part.zh||'';
   $('confirm').disabled=false;$('editor').showModal();$('revision').focus();
 }
@@ -680,7 +767,7 @@ function preferences() {
   foot.append(button('恢复默认字号','textButton',()=>changeSize(null)),button('快捷键与说明','textButton',help));
   body.append(foot);
 }
-function modeName(key){return ({browser:'自动翻译',manual:'AI 精译 · 手动导入',gpt:'个人 GPT'})[key]||'自动翻译';}
+function modeName(key){return ({browser:'本机快译',manual:'AI 精译 · 手动导入',gpt:'GPT 精译'})[key]||'本机快译';}
 function originName(key){return ({chrome:'浏览器内置翻译',mozilla:'Bergamot',gpt:'GPT-5.4 mini',imported:'外部 AI 译文',manual:'手动修订'})[key]||'浏览器翻译';}
 function sourceSummary(){
   return [...new Set(units.filter(u=>!u.part.skip&&u.part.zh).map(u=>originName(u.part.edited?'manual':u.part.origin)))].join('、')||'原样保留';
@@ -690,7 +777,11 @@ function showMode(){
   $('dialogMode').textContent=modeName(draftEngine||defaultEngine());
   $('aiChoice').hidden=mode!=='browser'||!access.allowed;
   $('aiChoice').textContent=access.allowed?'用个人 GPT 精译':'用 ChatGPT 或 Gemini 精译';
-  $('modeHint').textContent=mode==='browser'?(WebReader.standalone?'语言包已内置，粘贴正文即可离线阅读。':'在本机翻译，首次可能下载约 57 MB 语言包。'):mode==='gpt'?'文章会分段提交给 OpenAI，使用个人 API 额度。':'先对文章分句，再复制给 ChatGPT 或 Gemini，贴回译文即可对照。';
+  $('modeHint').textContent=mode==='browser'?(WebReader.standalone?'内置 Mozilla 翻译，粘贴正文即可离线阅读。':'使用浏览器内置翻译或 Mozilla，首次可能下载约 57 MB。'):mode==='gpt'?(access.personal?'GPT-5.4 mini 通读上下文后逐句翻译。单篇最多 0.10 美元。':'文章会分段提交给 OpenAI，使用个人 API 额度。'):'先对文章分句，再复制给 ChatGPT 或 Gemini，贴回译文即可对照。';
+  if(access.personal)$('modeHint').append(' ',button('断开连接','textButton',async()=>{
+    await personal.disconnect();try{localStorage.removeItem('duidu-session-hosts-1');}catch{}access={allowed:false};mode=prefs.engine='browser';rememberSettings();showMode();
+  }));
+  $('startInput').placeholder=mode==='browser'||access.personal&&mode==='gpt'?'粘贴英文网址或正文，自动开始对读…':'粘贴英文网址或正文，点击「开始对读」…';
 }
 function link(text,href,cls='call'){
   const a=el('a',cls,text);a.href=href;a.rel='noopener noreferrer';a.target='_blank';return a;
@@ -739,7 +830,7 @@ function enginePanel(where,preferred=where==='draft'?draftEngine:mode){
     b.append(el('strong','',title),el('span','',sub));choices.append(b);
   }
   if(access.allowed)choice('gpt','个人 GPT · GPT-5.4 mini','结合上下文逐句翻译，适合技术长文、评论和口语。使用你自己的 API 额度。');
-  choice('browser','自动翻译 · 在本机完成',WebReader.standalone?'内置英中语言包。粘贴英文即可离线翻译。':'无需账号或 API 密钥。优先使用已就绪的内置英中翻译，否则下载约 57 MB 的 Mozilla 语言包。');
+  choice('browser','本机快译 · 免费',WebReader.standalone?'内置英中语言包。粘贴英文即可离线翻译。':'无需账号或 API 密钥。优先使用已就绪的内置英中翻译，否则下载约 57 MB 的 Mozilla 语言包。');
   choice('manual','手动导入 ChatGPT 或 Gemini 译文','复制带编号的英文和翻译要求，交给自己的 AI 会话，再粘回译文。按编号自动对齐，不调用本站 API 翻译。');
   function accept(retranslate=false){
     dialog.close();
@@ -768,7 +859,7 @@ function enginePanel(where,preferred=where==='draft'?draftEngine:mode){
   }
   function redraw(){
     for(const b of choices.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.engine===selected));
-    note.replaceChildren(doc.createTextNode(selected==='gpt'?'只有你登录后才能使用。发送正文和标题给 OpenAI，会消耗额度。':selected==='manual'?'复制前请确认内容适合交给外部服务。译文只在当前浏览器内对齐。':'翻译在浏览器中完成。粘贴的正文不会上传。'));
+    note.replaceChildren(doc.createTextNode(selected==='gpt'?(access.personal?'正文和标题会通过本机发送给 OpenAI，单篇上限 0.10 美元。':'只有你登录后才能使用。发送正文和标题给 OpenAI，会消耗额度。'):selected==='manual'?'复制前请确认内容适合交给外部服务。译文只在当前浏览器内对齐。':'翻译在浏览器中完成。粘贴的正文不会上传。'));
     if(selected==='browser'&&!WebReader.standalone)note.append(' ',button('导入离线语言包','textButton',()=>{dialog.close();openPack();}));
     if(access.signin){
       const a=link('站主登录',access.signin);a.target='_top';note.append(' ',a);
@@ -815,7 +906,7 @@ function help(privacyOnly=false){
   body.append(el('h3','','谁能看到原文'),
     el('p','',(WebReader.hosted?'公开网址由浏览器或对读服务器向原网站请求。':'网址由浏览器直接请求。部分网站不允许其他网站读取，可以复制正文或使用「对读这页」书签。')+'不会携带你的浏览器登录信息。原站可能只返回一部分正文。不要粘贴含密钥或登录凭证的网址。'),
     el('p','','浏览器翻译使用已安装的英中翻译功能或 Mozilla 的 Bergamot 模型，正文在你的设备上处理。'+(WebReader.standalone?'本文件已内置语言包。':'语言包优先由本站提供，若下载中断会尝试从 Mozilla 获取。')),
-    el('p','','AI 精译由你自己复制原文和要求到 ChatGPT 或 Gemini。'+(access.allowed?'选用个人 GPT 时，文章和上下文会经服务端转发给 OpenAI，使用个人额度。':'')+'请遵循所用服务的数据政策。'),
+    el('p','',access.personal?'个人 GPT 使用这台 Mac 上的密钥。选择 GPT 精译时，正文和标题经本机送到 OpenAI。只有你确认过的文章或本次授权的网站可以直接精译。设置新预算后，网站需要重新确认。':'手动精译需要你复制原文到 ChatGPT 或 Gemini。'+(access.allowed?'选用个人 GPT 时，文章和上下文会经服务端转发给 OpenAI，使用个人额度。':'')+'请遵循所用服务的数据政策。'),
     el('h3','','记录与导出'),el('p','','网址文章默认在这个浏览器里保留最近 12 篇。可在阅读设置中关闭，并在「最近阅读」里清空。粘贴的正文不加到历史中。关闭页面前可下载独立的对照网页，文件是明文。'),
     el('p','','译文可能出错。数字变化、译文异常短等情况会给出提醒，无法识别所有误译。'));
   const credits=el('p','terms','阅读器使用 ');
@@ -1102,20 +1193,21 @@ window.addEventListener('popstate',()=>{if(article)goHome(true);});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&article?.url)cache();});
 window.addEventListener('pagehide',()=>{if(article?.url)cache();});
 // A user paste into an empty local reader is a complete action. Typing/editing,
-// a cloud engine and paste into any other control always require a normal click.
+// unpaired cloud use and paste into other controls require an explicit click.
 function scheduleRead(field){
   clearTimeout(autoTimer);
   const original=field.value;
   const content=original.trim();
   const home=field===$('startInput');
-  if(!booted||!content||activeFetch||(home?mode:draftEngine)!=='browser')return;
+  const engine=home?mode:draftEngine;
+  if(!booted||!content||activeFetch||!(engine==='browser'||access.personal&&engine==='gpt'))return;
   let url;
   try{url=urlFor(content);if(url)WebReader.permitted(url);}catch{return;}
   if(!url&&(!/[a-z]{2}/i.test(content)||content.length<14||!/[a-z]\s+[a-z]/i.test(content)))return;
   autoTimer=setTimeout(()=>{
-    if(field.value!==original||activeFetch||(home?mode:draftEngine)!=='browser')return;
+    if(field.value!==original||activeFetch||(home?mode:draftEngine)!==engine)return;
     if(home?(article||doc.querySelector('dialog[open]')):!$('composer').open)return;
-    read(original,false,{engine:'browser'});
+    read(original,false,{engine});
   },260);
 }
 doc.addEventListener('paste',event=>{
@@ -1155,6 +1247,10 @@ async function boot() {
     if(['browser','gpt'].includes(s.engine))prefs.engine=s.engine;
   }catch {}
   recent=ctx.recent||[];access=ctx.access;
+  if(await personal?.restore()){
+    access={personal:true,allowed:true};
+    if(!prefs.engine)prefs.engine='gpt';
+  }
   mode=defaultEngine();
   if(!access.allowed&&prefs.engine==='gpt')prefs.engine='browser';
   showMode();adjustInput();showLatest();style();
@@ -1166,11 +1262,20 @@ async function boot() {
     quick.addEventListener('click',event=>{event.preventDefault();capturePanel();});
     $('quickStart').hidden=false;
   }
-  WebReader.receive((value,selected)=>{
+  personal?.connect(run=>{
+    const body=panel('personal','连接这台 Mac 的 GPT 精译');
+    body.append(el('p','','保留原来的「对读这页」书签。连接后，个人服务会把获准的内容交给 OpenAI 精译。密钥只留在 Mac 上。'),
+      el('p','','本次试读最高 0.10 美元。新文章支出默认关闭，精译失败会保留原稿。'));
+    const actions=el('div','modalFoot');
+    actions.append(button('取消','textButton',closeDialogs),button('确认连接','primary',e=>{if(e.isTrusted){e.currentTarget.disabled=true;run();}}));body.append(actions);
+  },()=>{
+    closeDialogs();access={personal:true,allowed:true};mode=prefs.engine='gpt';rememberSettings();showMode();toast('已连接个人 GPT 精译。');
+  },msg=>{closeDialogs();showForm('',msg);});
+  WebReader.receive((value,selected,source)=>{
     if(activeFetch||article||$('startInput').value||doc.querySelector('dialog[open]'))return;
-    // A captured selection can itself be a URL. Keep it inert. Never use a
-    // cloud preference, persist the text, or follow the selection as a URL.
-    read(value,false,{capture:selected?'网页选段':'网页正文'});
+    // Treat captured selections as text. A paired Mac checks the article and
+    // spending consent separately. Never persist the capture or follow a URL.
+    read(value,false,{source,capture:selected?'网页选段':'网页正文'});
   },()=>{
     if(!article&&!activeFetch&&!$('startInput').value)showForm('','这个网站限制了跨页传递。复制原文，在这里粘贴就能翻译。');
   });

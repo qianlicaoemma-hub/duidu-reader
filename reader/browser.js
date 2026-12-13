@@ -77,3 +77,93 @@ async function browser(op,value=null){
 }
 globalThis.BrowserIO={browser,call,access:()=>access};
 })();
+
+// Opt-in personal edition. Ordinary readers do not contact the local service.
+// A paired device stores a non-extractable browser key, never a provider API key.
+(()=>{
+  'use strict';
+  if(WebReader.hosted||WebReader.standalone)return;
+  const host='http://127.0.0.1:43617',flag='duidu-connected-1';
+  let current=null;
+  const db=()=>new Promise((ok,no)=>{
+    const req=indexedDB.open('duidu-personal-1',1);
+    req.onupgradeneeded=()=>req.result.createObjectStore('private');
+    req.onsuccess=()=>ok(req.result);req.onerror=req.onblocked=()=>no(Error('此浏览器无法保存本机连接。'));
+  });
+  async function record(op,value){
+    const store=await db();
+    try{return await new Promise((ok,no)=>{
+      const tx=store.transaction('private',op==='get'?'readonly':'readwrite'),s=tx.objectStore('private');
+      const r=op==='get'?s.get('device'):op==='put'?s.put(value,'device'):s.delete('device');
+      tx.oncomplete=()=>ok(r.result);tx.onabort=tx.onerror=()=>no(Error('未能保存连接。'));
+    })}finally{store.close()}
+  }
+  const str=data=>btoa(Array.from(new Uint8Array(data),n=>String.fromCharCode(n)).join(''));
+  const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+  const encode=s=>new TextEncoder().encode(s);
+  async function send(action,data={},key=current){
+    if(!key)throw Error('请先打开个人精译，连接这台 Mac。');
+    const iv=crypto.getRandomValues(new Uint8Array(12));
+    const body={iv:str(iv),data:str(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:encode('duidu-req-1')},key,
+      encode(JSON.stringify({action,...data,at:Date.now()}))))};
+    let result;
+    try{
+      const res=await fetch(host+'/read',{method:'POST',headers:{'Content-Type':'application/json','X-Duidu':'personal'},
+        referrerPolicy:'no-referrer',credentials:'omit',cache:'no-store',redirect:'error',
+        signal:AbortSignal.timeout(action==='translate'?235000:9000),body:JSON.stringify(body)});
+      if(!res.ok)throw Error();
+      const pack=await res.json();
+      const answer=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(pack.iv),additionalData:encode('duidu-res-1:'+body.iv)},key,bytes(pack.data));
+      result=JSON.parse(new TextDecoder().decode(answer));
+    }catch{throw Error('连接不上个人精译。请确认 Mac 上的个人服务已打开。不会自动改用快译。');}
+    if(result?.error)throw Error(result.error);
+    return result;
+  }
+  async function restore(){
+    try{
+      if(localStorage.getItem(flag)==='yes'){
+        current=await record('get');
+        if(!current)throw Error();
+        return true;
+      }
+    }catch{throw Error('未能恢复个人精译连接。请重新连接这台 Mac。');}
+    return false;
+  }
+  function connect(prompt,success,fail){
+    if(location.hash!=='#pair-mac')return;
+    const peer=window.opener;history.replaceState(null,'',location.pathname);
+    if(!peer){fail('请从 Mac 的个人精译页发起连接。');return;}
+    const clear=()=>{clearTimeout(timer);window.removeEventListener('message',receive);window.opener=null;};
+    const timer=setTimeout(()=>{clear();fail('连接邀请已过期。');},12000);
+    function receive(e){
+      if(e.origin!==host||e.source!==peer||e.data?.kind!=='duidu-personal-1'||typeof e.data.device!=='string'||e.data.device.length!==44)return;
+      clear();
+      prompt(async()=>{
+        try{
+          const key=await crypto.subtle.importKey('raw',bytes(e.data.device),{name:'AES-GCM'},false,['encrypt','decrypt']);
+          const info=await send('ping',{},key);
+          if(!info.ready||info.model!=='gpt-5.4-mini')throw Error('个人服务还没有准备好。');
+          await record('put',key);localStorage.setItem(flag,'yes');current=key;
+          peer.postMessage('duidu-pair-done-1',host);
+          success();
+        }catch(e){fail(e.message||'连接没有完成。');}
+      });
+    }
+    window.addEventListener('message',receive);peer.postMessage('duidu-pair-ready-1',host);
+  }
+  async function disconnect(){current=null;localStorage.removeItem(flag);await record('remove');}
+  async function translate(all,approve){
+    const rows=all.filter(u=>!u.part.skip).map(u=>[u.idx,u.bi,u.part.text]);
+    const quote=await send('quote',{rows});
+    if(!quote.ready)throw Error('OpenAI 项目尚未连接。');
+    if(!quote.approved){
+      if(quote.ceiling>quote.allowance)throw Error('新文章未开启支出，或剩余预算不足。请在 Mac 的个人精译页设置本次预算。');
+      if(!await approve(quote))throw Error('已取消，本篇未提交给 GPT。');
+    }
+    const r=await send('translate',{rows,ref:quote.ref,hash:quote.hash,approve:!quote.approved,repeat:!!quote.seen});
+    if(r.hash!==quote.hash||r.model!==quote.model||r.translations?.length!==rows.length||
+      r.translations.some((v,i)=>v.id!==rows[i][0]||typeof v.zh!=='string'||!v.zh.trim()))throw Error('GPT 返回的句子没有对齐，已保留原稿。');
+    return r;
+  }
+  globalThis.DuiduPersonal=Object.freeze({restore,connect,disconnect,translate});
+})();

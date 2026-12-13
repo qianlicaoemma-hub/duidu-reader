@@ -160,3 +160,5 @@ html:has(dialog[open]){overflow:hidden}
  .bookmarkTag{font-size:.86rem;gap:5px;padding:9px 17px 9px 9px}
 }
 @media (max-width:520px){#quickStart{display:none}#startInput{min-height:102px}.intro p{line-height:1.55}#quickStart:not([hidden])+.specimen{margin-top:22px}}
+
+.allowSite{display:flex;gap:10px;align-items:flex-start;line-height:1.6;font-size:.93rem;color:var(--muted);margin:15px 0 0;overflow-wrap:anywhere}.allowSite input{margin-top:5px;accent-color:var(--accent);flex-shrink:0;width:17px;height:17px}#metaLine .textButton{font-size:.9rem;flex-shrink:0}#modeHint .textButton{font-size:inherit;padding:0 4px}
