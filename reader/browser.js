@@ -33,12 +33,30 @@ async function change(operation) {
     operation(store,v=>out=v);
   });
 }
+// Keep a light index in this tab, without loading every saved body on a scroll.
+let catalog=new Map();
+const latest=()=>[...catalog.values()].sort((a,b)=>b.time-a.time);
 function list(store,result){
-  const r=store.getAll();r.onsuccess=()=>{
-    const values=r.result.sort((a,b)=>b.time-a.time);
-    values.slice(12).forEach(v=>store.delete(v.id));
-    result(values.slice(0,12).map(({content,...other})=>other));
+  const next=new Map();
+  const r=store.openCursor();
+  r.onsuccess=()=>{
+    const cursor=r.result;
+    if(!cursor){catalog=next;result(latest());return;}
+    const {content,...meta}=cursor.value;
+    next.set(meta.id,meta);cursor.continue();
   };
+}
+async function keep(value){
+  const record={...value,time:Date.now()};
+  await change(store=>store.put(record));
+  const {content,...meta}=record;
+  catalog.set(meta.id,meta);
+  return latest();
+}
+async function forget(value){
+  await change(store=>{if(value==='*')store.clear();else store.delete(value);});
+  if(value==='*')catalog.clear();else catalog.delete(value);
+  return latest();
 }
 function settings(){try{return localStorage.getItem(preferenceKey)||'{}';}catch{return '{}';}}
 function download({name,html}){
@@ -69,8 +87,9 @@ async function browser(op,value=null){
     }
     case 'abort':fetcher?.abort();return;
     case 'recall':return change((store,result)=>{const get=store.get(value);get.onsuccess=()=>result(get.result?.content);});
-    case 'store':return change((store,result)=>{store.put({...value,time:Date.now()});list(store,result);});
-    case 'forget':return change((store,result)=>{if(value==='*')store.clear();else store.delete(value);list(store,result);});
+    case 'list':return change(list);
+    case 'store':return keep(value);
+    case 'forget':return forget(value);
     case 'save':return download(value);
   }
   throw Error('当前浏览器不支持这个操作。');
@@ -166,4 +185,120 @@ globalThis.BrowserIO={browser,call,access:()=>access};
     return r;
   }
   globalThis.DuiduPersonal=Object.freeze({restore,connect,disconnect,translate});
+})();
+
+// Shared editions have to be explicitly authored for this release. Nothing
+// from IndexedDB, the clipboard, a selected file or the opener can join them.
+(() => {
+  'use strict';
+  function key(url){
+    if(!url)return '';
+    try{
+      const q=new URL(url);
+      if(!/^https?:$/.test(q.protocol)||q.username||q.password)return '';
+      if(!/^#(?:!|\/|\?)/.test(q.hash))q.hash='';
+      for(const k of [...q.searchParams.keys()]){
+        if(/^(utm_.*|gclid|fbclid|msclkid|dclid|mc_cid|mc_eid|igshid|_hsenc|_hsmi)$/i.test(k))q.searchParams.delete(k);
+      }
+      return q.href;
+    }catch{return '';}
+  }
+  function same(a,b){
+    if(!a?.blocks?.length||a.blocks.length!==b?.blocks?.length||a.title?.text!==b.title?.text)return false;
+    return a.blocks.every((x,i)=>{
+      const y=b.blocks[i];
+      return !!y&&(x.kind==='code')===(y.kind==='code')&&x.parts.length===y.parts.length&&
+        x.parts.every((p,j)=>p.text===y.parts[j]?.text);
+    });
+  }
+  function completed(a){
+    return [a.title,...a.blocks].filter(Boolean).every(b=>b.parts.every(p=>p.skip||p.zh&&!p.error));
+  }
+  // Original, fictional product vignette. Same text works in an empty profile.
+  const sampleRows=[
+    [['The Button Everyone Loved','那个人人都爱点的按钮']],
+    [['Our new Save button was a hit.','新做的“保存”按钮，火了。'],
+     ['The average writer clicked it eleven times a minute.','写稿的人平均每分钟要点十一回。']],
+    [['We wrote to the person who clicked it the most.','我们给点得最多的那位作者发了封邮件。'],
+     ['What did she like about it?','想问问她，这个按钮到底哪儿好用？']],
+    [['“Like it?” she wrote back.','“好用？”她回了信。'],
+     ['“I just wanted to know if it worked.”','“我就是想知道，到底存上了没有。”']],
+    [['On a slow connection, the button looked exactly the same before and after a click.','网速一慢，点之前和点之后，按钮看上去一模一样。']],
+    [['We added a line under it.','我们在下面加了一行字。'],
+     ['“Saved at 10:42.”','“已于 10:42 保存。”']],
+    [['Clicks fell by 93 percent.','点击量跌了 93%。'],
+     ['It was the best drop we’d ever seen.','看到数据往下掉，我们头一回这么高兴。']]
+  ];
+  function buildSample(){
+    const blocks=sampleRows.map((group,i)=>{
+      let text='';
+      const parts=group.map(([en,zh])=>{
+        if(text)text+=' ';
+        const part={text:en,zh,start:text.length,origin:'curated'};
+        text+=en;return part;
+      });
+      return {kind:i?'text':'title',text,parts,links:[]};
+    });
+    return {title:blocks.shift(),blocks,author:'对读原创',capture:'虚构示例',url:'',shared:'save-button',
+      engine:'manual',id:'shared:save-button:v1'};
+  }
+  const sample=buildSample();
+  const sampleHash='#edition/save-button';
+  function isSample(url){
+    try{const u=new URL(url);return u.origin===location.origin&&u.pathname===location.pathname&&u.hash===sampleHash;}
+    catch{return false;}
+  }
+  function matchShared(article){
+    if(!same(article,sample))return false;
+    for(const [i,b] of [article.title,...article.blocks].entries()){
+      const ref=i?sample.blocks[i-1]:sample.title;
+      for(const [k,p] of b.parts.entries())if(!p.edited)Object.assign(p,{origin:'curated',zh:ref.parts[k].zh});
+    }
+    article.shared=sample.shared;
+    article.id=sample.id;
+    return true;
+  }
+  function fromFile(html){
+    if(typeof html!=='string'||html.length>5500000)throw Error('请选择小于 5 MB 的对读文章文件。');
+    // Parse only in an inert template. No scripts, links or elements are mounted.
+    const temp=document.createElement('template');temp.innerHTML=html;
+    const paper=temp.content.querySelector('#paper');
+    if(!paper)throw Error('没有读到对照内容，请选择从对读保存的文章 HTML。');
+    const pick=(selector,n=paper)=>[...n.querySelectorAll(selector)];
+    const text=node=>node?.textContent?.trim()||'';
+    if(pick('.pending,.retry').length)throw Error('译文还没完成，请先译完再导入。');
+    let count=0,bytes=0;
+    function readBlock(el,kind){
+      let merged='';
+      const right=pick('.translation',el);
+      const left=pick('.origin',el);
+      if(!left.length||left.length!==right.length)throw Error('对照页的中英文数量不同。');
+      const parts=left.map((item,i)=>{
+        const zhNode=right[i];
+        if(item.dataset.idx!==String(count)||zhNode.dataset.idx!==String(count))throw Error('原文和译文的编号没有对齐。');
+        const en=text(item),zh=text(zhNode);
+        if(!en||!zh||zh==='〔此句未翻译〕')throw Error('文件中有缺失的正文或译文。');
+        bytes+=en.length+zh.length;
+        if(++count>8001||bytes>750000)throw Error('这篇内容太长，暂不支持导入。');
+        if(merged)merged+=' ';
+        const part={text:en,start:merged.length,zh,origin:'imported',star:item.closest('.marked')!=null};
+        merged+=en;return part;
+      });
+      return {kind,text:merged,parts,links:[]};
+    }
+    pick('.flag,.pencil,script,style,svg,button:not(.number),iframe,form,embed,object').forEach(n=>n.remove());
+    const label=paper.querySelector('#headline');
+    const title=label?.querySelector('.origin')?readBlock(label,'title'):null;
+    if(!title)count=1;
+    const blocks=pick('#rows > .section').map(el=>readBlock(el,['lead','code','h','quote','list','table','caption'].find(c=>el.classList.contains(c))||'text'));
+    if(!blocks.length)throw Error('对照页没有正文。');
+    const raw=paper.querySelector('#source')?.getAttribute('href');
+    let url='';
+    if(raw)try{url=WebReader.permitted(raw)}catch{}
+    const tags=pick('#meta > span').map(text);
+    const author=tags[0]&&!/\d+\s*段|^\S+\.\w+$/.test(tags[0])?tags[0].slice(0,100):'';
+    const date=(tags.find(x=>/^\d{4}[.-]\d{2}[.-]\d{2}$/.test(x))||'').replaceAll('.','-');
+    return {title,blocks,url,author,date,capture:'本机导入',localBook:true,engine:'manual'};
+  }
+  globalThis.DuiduShelf=Object.freeze({key,same,completed,buildSample,sampleHash,isSample,matchShared,fromFile});
 })();

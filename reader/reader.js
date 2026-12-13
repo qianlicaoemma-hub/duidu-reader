@@ -44,12 +44,12 @@ function button(label,cls,action,icon,title) {
 }
 for(const n of doc.querySelectorAll('[data-icon]'))n.prepend(svg(n.dataset.icon));
 const example='https://www.iankduncan.com/engineering/2026-11-19-smart-people-who-give-a-shit-use-tools';
-const io=BrowserIO.browser;
+const io=BrowserIO.browser,shelf=globalThis.DuiduShelf;
 const appRoot=$('duidu');
 const fmt=n=>String(n).padStart(2,'0');
 const shortErr=e=>String(e?.message||e||'操作失败').replace(/^Error:\s*/,'');
 const pauseFrame=()=>new Promise(r=>requestAnimationFrame(()=>r()));
-let prefs={size:0,mode:'sentence',skin:'day',face:'sans',remember:true};
+let prefs={size:0,mode:'sentence',skin:'day',face:'sans',remember:true,saveCaptures:false};
 let browserProgress='',mode='browser',access={allowed:false}, recent=[], article=null, units=[], index=new Map(), rowFor=new Map(), sectionUnits=[],exportStyle='';
 let draftEngine=null,autoTimer,booted=false;
 const personal=globalThis.DuiduPersonal;
@@ -250,11 +250,11 @@ window.addEventListener('resize',()=>{style();progress()});
 
 function scheduleCache(delay=500) {
   clearTimeout(cacheTimer);
-  if(article?.url && prefs.remember && !storePaused && !saveFault)cacheTimer=setTimeout(cache,delay);
+  if(storeable(article) && !storePaused && !saveFault)cacheTimer=setTimeout(cache,delay);
 }
 async function cache() {
   clearTimeout(cacheTimer);
-  if(!article?.url||!prefs.remember||storePaused||saveFault)return;
+  if(!storeable(article)||storePaused||saveFault)return;
   const a=article;
   a.anchor=getAnchor();
   const id=a.id;
@@ -263,7 +263,10 @@ async function cache() {
     if(value?.previous&&!value.zh)return {...value,...value.previous,previous:undefined};
     return value;
   });
-  const record={id,title:titleOf(a),url:a.url,original:a.original||a.url,progress:$('location').textContent,brief:annotation(a),content};
+  const quality=qualityOf(a);
+  const record={id,title:titleOf(a),titleZh:a.title?.parts?.[0]?.zh||'',author:a.author||'',url:a.url||'',original:a.original||a.url||'',
+    shared:a.shared||'',localBook:!!a.localBook,quality,kind:labelFor(a,quality),
+    progress:$('location').textContent,brief:annotation(a),content};
   try {recent=await io('store',record);}
   catch(e){saveFault=true;toast('没能保存本机记录。可以用「保存」导出对照网页。');}
 }
@@ -272,7 +275,7 @@ async function recall(id) {
   if(article?.id===id) {closeDialogs();abortRead();return;}
   try {
     const a=JSON.parse(await io('recall',id));
-    if(!a.blocks?.length || a.id!==id || !Article.safeURL(a.url))throw Error('无法读取这条记录');
+    if(!a.blocks?.length || a.id!==id || (a.url?!Article.safeURL(a.url):!(a.localBook||a.shared||a.capture==='网页正文')))throw Error('无法读取这条记录');
     closeDialogs();a.resumeOnly=true;useArticle(a);
   } catch {toast('这条记录无法读取，请重新打开原网址。');}
 }
@@ -298,10 +301,14 @@ function useArticle(a) {
   $('empty').hidden=true;$('paper').hidden=false;
   for(const id of ['sentence','paragraph','save','search','stars'])$(id).disabled=false;
   io('title',titleOf(a)).catch(()=>{});
-  displayMeta();style();renderRows();
+  displayMeta();syncShelfButton();style();renderRows();
   restoreAnchor(a.anchor);holding=false;progress();
   scheduleCache(500);
-  if(!window.history.state?.reading)try{window.history.pushState({reading:true},'','#read');}catch{}
+  try {
+    const path=a.shared?shelf.sampleHash:'#read';
+    const method=window.history.state?.reading||location.hash===path?'replaceState':'pushState';
+    window.history[method]({reading:true},'',path);
+  }catch{}
   if(mode==='manual'){
     const gaps=units.some(u=>!u.part.skip&&!u.part.zh);
     if(gaps&&a.resumeOnly){mode=a.engine='browser';showMode();}
@@ -333,10 +340,12 @@ function updateStatus() {
   const notice=runIssue||(mode==='manual'&&missing?'请选择「AI 精译」，复制原文并粘回带编号的译文。':'');
   $('translationNote').hidden=!notice;$('issueText').textContent=notice;
   const first=units.find(u=>u.part.zh&&!u.part.skip&&u.part.origin);
-  const imported=first&&!missing&&units.every(u=>u.part.skip||u.part.edited||['gpt','imported'].includes(u.part.origin));
+  const imported=first&&!missing&&units.every(u=>u.part.skip||u.part.edited||['gpt','imported','curated'].includes(u.part.origin));
+  const shared=imported&&units.some(u=>u.part.origin==='curated');
+  const revised=shared&&units.some(u=>u.part.edited);
   const fromGpt=imported&&units.some(u=>!u.part.skip&&u.part.origin==='gpt');
-  $('engineName').textContent=fromGpt?'GPT-5.4 mini':imported?'已精译':mode==='browser'&&first&&['mozilla','chrome'].includes(first.part.origin)?originName(first.part.origin):modeName(mode);
-  compareButton.hidden=!access.personal||!imported||running||(!alternates.has(article)&&fromGpt);
+  $('engineName').textContent=fromGpt?'GPT-5.4 mini':revised?'本机修订':shared?'共享译稿':article.localBook&&imported?'导入译稿':imported?'已精译':mode==='browser'&&first&&['mozilla','chrome'].includes(first.part.origin)?originName(first.part.origin):modeName(mode);
+  compareButton.hidden=!!article.shared||!access.personal||!imported||running||(!alternates.has(article)&&fromGpt);
   compareButton.textContent=fromGpt?'查看之前的精译':'对比 GPT 译文';
   $('loadPack').hidden=WebReader.standalone||mode!=='browser'||!missing||!(runIssue||browserProgress);
   $('control').hidden=!(missing||failed) || activeFetch || (running&&access.personal&&mode==='gpt');
@@ -415,7 +424,7 @@ function comparePersonal(){
   for(const b of [copy.title,...copy.blocks].filter(Boolean))for(const p of b.parts){
     if(!p.skip&&!p.edited){delete p.zh;delete p.error;delete p.origin;delete p.warning;}
   }
-  delete copy.url;delete copy.id;delete copy.original;delete copy.resumeOnly;
+  delete copy.url;delete copy.id;delete copy.localBook;delete copy.shared;delete copy.original;delete copy.resumeOnly;
   copy.capture='GPT 对照副本';copy.engine='gpt';
   alternates.set(copy,prior);alternates.set(prior,copy);
   useArticle(copy);
@@ -438,7 +447,7 @@ async function personalTranslation(serial,queue){
     paused=true;runIssue=shortErr(e);
   }finally{
     if(serial===job&&article===active){
-      running=false;updateStatus();progress();scheduleCache(120);
+      running=false;updateStatus();progress();await cache();
       if(paused&&alternates.has(article)){compareButton.hidden=false;compareButton.textContent='回到之前的精译';}
     }
   }
@@ -477,7 +486,7 @@ async function startTranslation() {
     }
   }
   if(serial!==job)return;
-  running=false;updateStatus();progress();scheduleCache(120);
+  running=false;updateStatus();progress();await cache();
   if(searchTerm)findMatches(false);
 }
 function control() {
@@ -540,26 +549,75 @@ function urlFor(t) {
 function defaultEngine(){
   return access.allowed&&prefs.engine==='gpt'?'gpt':'browser';
 }
-// Only compare whole articles. Never look up arbitrary selected snippets,
-// persist a captured page, or send any match back to the opener.
-async function reuseEdition(a) {
-  if(!prefs.remember||!a.title?.text||a.blocks.length<2)return;
-  const candidates=recent.filter(r=>r.title===a.title.text).slice(0,3);
-  const incoming=[a.title,...a.blocks].flatMap(b=>b.parts);
+// Reading a saved translation only touches this origin's database. The opener
+// cannot ask for a record by ID or receive any result from the reader.
+function storeable(a){
+  return !!(a&&prefs.remember&&(a.url||a.localBook||a.shared||
+    (a.capture==='网页正文'&&prefs.saveCaptures)));
+}
+function hostFor(rec){
+  if(rec.url)try{return new URL(rec.url).hostname.replace(/^www\./,'');}catch{}
+  return rec.shared?'对读原创':rec.localBook?'本机导入':'书签全文';
+}
+function savedInfo(rec){
+  return [hostFor(rec),rec.kind,rec.brief,rec.progress].filter(Boolean).join(' · ');
+}
+function matchingUrl(url){
+  const key=shelf.key(url);
+  if(!key)return null;
+  return recent.find(v=>shelf.key(v.url)===key||shelf.key(v.original)===key);
+}
+async function findEdition(a){
+  if(!prefs.remember||!a.title?.text)return;
+  // Check sentence boundaries and every word, including numbers and punctuation.
+  const candidates=recent.filter(r=>r.title===a.title.text).sort((x,y)=>(y.quality||0)-(x.quality||0));
   for(const r of candidates){
     try{
       const saved=JSON.parse(await io('recall',r.id));
-      const rows=[saved.title,...saved.blocks].flatMap(b=>b.parts);
-      if(incoming.length!==rows.length||incoming.some((x,i)=>x.text!==rows[i].text))continue;
-      for(const [i,p] of rows.entries()){
-        if(!p.zh||p.error||p.skip)continue;
-        if(!p.edited&&!['manual','imported','gpt','chrome','mozilla'].includes(p.origin))continue;
-        Object.assign(incoming[i],{zh:p.zh,origin:p.origin,edited:!!p.edited,warning:p.warning||''});
-      }
-      return;
-    }catch{ /* An unavailable history entry must never prevent reading. */ }
+      if(saved?.id===r.id&&shelf.same(a,saved)&&shelf.completed(saved))return saved;
+    }catch{}
   }
 }
+function qualityOf(a){
+  const parts=[a.title,...a.blocks].filter(Boolean).flatMap(b=>b.parts).filter(p=>!p.skip);
+  if(!parts.length||!shelf.completed(a))return 0;
+  if(parts.some(p=>p.edited))return 5;
+  if(parts.every(p=>['manual','imported','gpt','curated'].includes(p.origin)))return a.localBook?4:3;
+  return 1;
+}
+function labelFor(a,level=qualityOf(a)){
+  if(level===5)return '已修订';
+  if(!level)return '未完成';
+  const p=[a.title,...a.blocks].find(b=>b?.parts.some(p=>p.origin&&!p.skip))?.parts.find(p=>p.origin&&!p.skip);
+  return ({gpt:'GPT 精译',curated:'共享译稿',imported:'导入译稿',manual:'已修订'})[p?.origin]||'本机快译';
+}
+function copyKnown(incoming,from){
+  const src=[from.title,...from.blocks].flatMap(b=>b.parts);
+  for(const [i,p] of [incoming.title,...incoming.blocks].flatMap(b=>b.parts).entries()){
+    const prior=src[i];
+    if(!prior.zh||prior.skip)continue;
+    Object.assign(p,{zh:prior.zh,origin:prior.origin,edited:!!prior.edited,warning:prior.warning||'',star:!!prior.star});
+  }
+}
+async function sharedEdition(){
+  clearTimeout(autoTimer);abortRead();
+  const a=shelf.buildSample();
+  if(prefs.remember&&recent.some(r=>r.id===a.id))return recall(a.id);
+  closeDialogs();useArticle(a);toast('已打开共享译稿，无需重新翻译。');
+}
+async function loadBook(file){
+  if(!file)return;
+  if(file.size>5*1024*1024)throw Error('请选择不超过 5 MB 的对读文章 HTML。');
+  if(!prefs.remember)throw Error('请先在阅读设置开启「记住网页与阅读位置」。');
+  const a=shelf.fromFile(await file.text());
+  const same=await findEdition(a);
+  if(same&&sameTranslations(same,a)){
+    await recall(same.id);toast('已在书架中找到同一份译稿。');return;
+  }
+  closeDialogs();abortRead();useArticle(a);await cache();
+  if(!saveFault)toast(same?'已另存一版，原来的译稿也保留着。':'已加入这个浏览器的书架。');
+}
+
 async function read(raw,force=false,options={}) {
   clearTimeout(autoTimer);
   const requested=options.capture?(access.personal?defaultEngine():'browser'):options.engine||($('composer').open?draftEngine:mode)||'browser';
@@ -571,9 +629,10 @@ async function read(raw,force=false,options={}) {
   let a;
   try {
     let url=options.capture?'':urlFor(t);
+    if(url&&shelf.isSample(url))return sharedEdition();
     if(url) {
       if(!force&&prefs.remember) {
-        const known=recent.find(v=>v.url===url||v.original===url);
+        const known=matchingUrl(url);
         if(known) {
           const desired=requested;
           await recall(known.id);
@@ -592,7 +651,6 @@ async function read(raw,force=false,options={}) {
         $('begin').textContent='正在读取网页…';$('begin').disabled=true;
       }
       updateStatus();
-      if(requested==='browser')TranslatorKit.warm?.();
       const result=await io('load',url);
       if(version!==requestID)return;
       if(result.kind==='text'){a=Article.plain(result.html);a.url=result.url;}
@@ -606,15 +664,39 @@ async function read(raw,force=false,options={}) {
     if(!a.blocks.length)throw Error('没有找到正文，请直接粘贴英文。');
     if(a.blocks.reduce((v,b)=>v+b.parts.length,0)>8000)throw Error('这篇文章超过 8,000 个对照单元，请分段粘贴阅读。');
     if(a.blocks.reduce((v,b)=>v+b.text.length,0)>200000)throw Error('这篇文章过长，请分段粘贴需要的部分。');
-    if(requested==='gpt'&&!access.allowed)throw Error('当前账号没有个人 GPT 权限。请切换翻译方式。');
     if(options.capture&&options.source&&access.personal)captureOrigins.set(a,options.source);
-    if(options.capture==='网页正文'){
-      await reuseEdition(a);
-      if(requested==='gpt')for(const u of TranslatorKit.itemsFor(a)){
-        const p=u.part;
-        if(!p.edited&&!p.skip&&['chrome','mozilla'].includes(p.origin)){
-          delete p.zh;delete p.warning;delete p.origin;
+    let previous;
+    if((url||options.capture==='网页正文')&&requested!=='manual'){
+      previous=await findEdition(a);
+      if(version!==requestID)return;
+      const quality=previous?qualityOf(previous):0;
+      if(previous&&(requested!=='gpt'||quality>=3)){
+        activeFetch=false;busyForm(false);closeDialogs();
+        if(options.capture||[previous.original,previous.url].some(x=>shelf.key(x)===shelf.key(url))){
+          if(options.capture&&!prefs.saveCaptures){
+            copyKnown(a,previous);a.engine=previous.engine||requested;useArticle(a);
+          }else{
+            previous.resumeOnly=true;useArticle(previous);
+          }
+        }else{
+          copyKnown(a,previous);a.engine=previous.engine||requested;useArticle(a);
         }
+        toast('原文一致，已沿用本机译稿。');return;
+      }
+    }
+    if(options.capture!=='网页选段'&&shelf.matchShared(a)){
+      if(version!==requestID)return;
+      activeFetch=false;busyForm(false);closeDialogs();
+      a.engine='manual';
+      if(!url&&!options.capture){delete a.id;delete a.shared;}
+      useArticle(a);toast('已打开共享译稿，无需重新翻译。');return;
+    }
+    if(requested==='gpt'&&!access.allowed)throw Error('个人 GPT 尚未连接，请在翻译方式中查看设置。');
+    if(previous&&requested==='gpt'){
+      const oldUnits=TranslatorKit.itemsFor(previous);
+      for(const [i,u] of TranslatorKit.itemsFor(a).entries()){
+        const p=oldUnits[i].part;
+        if(p.edited||['manual','gpt','imported'].includes(p.origin))Object.assign(u.part,p);
       }
     }
     if(version!==requestID)return;
@@ -692,26 +774,94 @@ function twoStep(n,callback,label='确认删除') {
   n.dataset.ask='yes';n.classList.remove('icon');n.classList.add('danger');n.textContent=label;
   setTimeout(()=>{if(n.isConnected){delete n.dataset.ask;n.classList.remove('danger');if(!n.classList.contains('clear'))n.classList.add('icon');n.replaceChildren(...nodes);}},3500);
 }
+function capturePreference(){
+  const wrap=el('label','shelfToggle');
+  const toggle=el('input');toggle.type='checkbox';toggle.checked=prefs.saveCaptures&&prefs.remember;
+  toggle.disabled=!prefs.remember;toggle.id='saveWholePages';
+  const desc=el('span');
+  desc.append(el('strong','','记住用书签打开的整篇文章'),el('small','',prefs.remember?'仅存于此浏览器。选段和粘贴的正文不自动保存。':'请先在阅读设置开启「记住网页与阅读位置」。'));
+  toggle.addEventListener('change',()=>{
+    prefs.saveCaptures=toggle.checked;rememberSettings();
+    if(article?.capture==='网页正文'){
+      if(toggle.checked){storePaused=false;saveFault=false;scheduleCache(0);}
+      else clearTimeout(cacheTimer);
+      syncShelfButton();
+    }
+  });
+  wrap.append(toggle,desc);return wrap;
+}
+function syncShelfButton(){
+  const btn=$('keepFullPage');
+  if(!btn)return;
+  btn.hidden=!article||article.capture!=='网页正文'||!!article.shared||!prefs.remember||article.localBook||prefs.saveCaptures;
+}
+async function keepFullPage(){
+  if(!article||article.capture!=='网页正文'||!prefs.remember)return;
+  const active=article;
+  const old=await findEdition(active);
+  if(active!==article)return;
+  if(old&&sameTranslations(old,article)){
+    toast('同一份译文已经在书架里了。');return;
+  }
+  article.localBook=true;storePaused=false;saveFault=false;
+  await cache();syncShelfButton();
+  if(!saveFault)toast('已保存。可在「我的书架」开启书签全文自动保存。',4300);
+}
+function sameTranslations(a,b){
+  const rows=x=>[x.title,...x.blocks].filter(Boolean).flatMap(b=>b.parts);
+  const bs=rows(b),as=rows(a);
+  return bs.length===as.length&&as.every((p,i)=>p.zh===bs[i]?.zh);
+}
 function historyPanel() {
   if(!article)showLatest();
-  const body=panel('history','最近阅读');
-  if(!recent.length)body.append(el('p','',prefs.remember?'用网址打开文章后，可以在这里接着读。':'已关闭记录。可以在阅读设置里重新开启。'));
-  for (const rec of recent) {
-    const remove=button('','icon',()=>twoStep(remove,async()=>{
-      if(article?.id===rec.id) {storePaused=true;clearTimeout(cacheTimer);}
-      recent=await io('forget',rec.id);historyPanel();
-    }),'trash','删除记录');
-    const refresh=button('','icon',()=>twoStep(refresh,()=>read(rec.url,true),'读新版'),'refresh','从原网址重新读取，原记录仍保留');
-    body.append(entry(rec.title,[new URL(rec.url).hostname,rec.brief,rec.progress].filter(Boolean).join(' · '),()=>recall(rec.id),[refresh,remove]));
+  if(storeable(article)&&!storePaused&&!saveFault)cache();
+  const body=panel('history','我的书架');
+  const tools=el('div','shelfTools');
+  const search=el('input','shelfSearch');search.type='search';search.placeholder='搜索标题、作者或粘贴原文链接';search.setAttribute('aria-label',search.placeholder);search.autocomplete='off';
+  const picker=el('input');picker.type='file';picker.hidden=true;picker.accept='.html,.htm,text/html';picker.id='bookFile';
+  const pick=button('导入对照页','textButton',()=>{picker.value='';picker.click();},'save');
+  const notice=el('div','shelfHint','导入保存过的对读 HTML 文件，原文和译文只在本机读取。');
+  notice.setAttribute('role','status');
+  picker.onchange=async()=>{
+    try{await loadBook(picker.files?.[0]);}
+    catch(e){notice.textContent=shortErr(e);notice.classList.add('err');}
+  };
+  tools.append(search,pick,picker);
+  const list=el('div','shelfItems');
+  function draw() {
+    list.replaceChildren();
+    const q=search.value.trim().toLowerCase(),key=shelf.key(search.value.trim());
+    const matches=recent.filter(r=>!q||[r.title,r.titleZh,r.author,r.url,r.original,hostFor(r)].filter(Boolean).join(' ').toLowerCase().includes(q)||
+      (key&&(shelf.key(r.url)===key||shelf.key(r.original)===key)));
+    if(!matches.length)list.append(el('p','shelfEmpty',q?'书架里没有匹配的文章。':prefs.remember?'用网址读过的文章会留在这里。':'已关闭记录。可在阅读设置里开启。'));
+    for (const rec of matches) {
+      const remove=button('','icon',()=>twoStep(remove,async()=>{
+        if(article?.id===rec.id){storePaused=true;clearTimeout(cacheTimer);}
+        recent=await io('forget',rec.id);historyPanel();
+      }),'trash','删除记录');
+      const actions=[remove];
+      if(rec.url){
+        const refresh=button('','icon',()=>twoStep(refresh,()=>read(rec.url,true),'读新版'),'refresh','核对原文，内容改变后另存新版');
+        actions.unshift(refresh);
+      }
+      const row=entry(rec.titleZh||rec.title,savedInfo(rec),()=>recall(rec.id),actions);
+      const btn=row.querySelector('.entry');
+      if(rec.titleZh&&rec.titleZh!==rec.title)btn.querySelector('strong').after(el('span','shelfEnglish',rec.title));
+      list.append(row);
+    }
   }
-  const note=el('p','','仅保留最近 12 篇通过网址打开的文章，保存在当前浏览器中。粘贴的正文不会记入历史。');
-  body.append(note);
-  if(recent.length) {
-    const clear=button('清空阅读记录','clear danger',()=>twoStep(clear,async()=>{
+  search.addEventListener('input',draw);
+  search.addEventListener('keydown',e=>{if(e.key==='Enter'&&list.querySelectorAll('.entry').length===1){e.preventDefault();list.querySelector('.entry').click();}});
+  body.append(tools,notice,list,capturePreference());
+  body.append(el('p','shelfHint','网址记录保存在此浏览器，清除网站数据后会丢失。重要的译稿请另存为 HTML。'));
+  if(recent.length){
+    const clear=button('清空书架','clear danger',()=>twoStep(clear,async()=>{
       storePaused=true;clearTimeout(cacheTimer);recent=await io('forget','*');historyPanel();
     },'确认清空全部记录'));
     const foot=el('div','modalFoot');foot.append(clear);body.append(foot);
   }
+  draw();
+  io('list').then(items=>{if(list.isConnected&&Array.isArray(items)){recent=items;draw();if(!article)showLatest();}}).catch(()=>{});
 }
 function starred(check=false) {
   const list=units.filter(u=>check?(u.part.warning||u.part.error):u.part.star);
@@ -757,18 +907,18 @@ function preferences() {
   switcher('背景','skin',[['day','浅色'],['night','深色']]);
   const toggle=el('input');toggle.type='checkbox';toggle.checked=prefs.remember;toggle.setAttribute('aria-label','记住网址阅读记录');
   toggle.addEventListener('change',()=>{
-    prefs.remember=toggle.checked;storePaused=!prefs.remember;rememberSettings();
+    prefs.remember=toggle.checked;storePaused=!prefs.remember;rememberSettings();syncShelfButton();
     if(prefs.remember)scheduleCache();
     else clearTimeout(cacheTimer);
   });
   option('记住网页与阅读位置',toggle);
-  body.append(el('p','','关闭后不再写入阅读记录，已有内容可在「最近阅读」里删除。直接粘贴的正文始终不记入历史。'));
+  body.append(el('p','','关闭后不再写入阅读记录，已有内容可在「我的书架」里删除。直接粘贴的正文始终不记入历史。'));
   const foot=el('div','modalFoot');
   foot.append(button('恢复默认字号','textButton',()=>changeSize(null)),button('快捷键与说明','textButton',help));
   body.append(foot);
 }
 function modeName(key){return ({browser:'本机快译',manual:'AI 精译 · 手动导入',gpt:'GPT 精译'})[key]||'本机快译';}
-function originName(key){return ({chrome:'浏览器内置翻译',mozilla:'Bergamot',gpt:'GPT-5.4 mini',imported:'外部 AI 译文',manual:'手动修订'})[key]||'浏览器翻译';}
+function originName(key){return ({chrome:'浏览器内置翻译',mozilla:'Bergamot',gpt:'GPT-5.4 mini',curated:'对读共享译稿',imported:'导入译稿',manual:'手动修订'})[key]||'浏览器翻译';}
 function sourceSummary(){
   return [...new Set(units.filter(u=>!u.part.skip&&u.part.zh).map(u=>originName(u.part.edited?'manual':u.part.origin)))].join('、')||'原样保留';
 }
@@ -907,7 +1057,7 @@ function help(privacyOnly=false){
     el('p','',(WebReader.hosted?'公开网址由浏览器或对读服务器向原网站请求。':'网址由浏览器直接请求。部分网站不允许其他网站读取，可以复制正文或使用「对读这页」书签。')+'不会携带你的浏览器登录信息。原站可能只返回一部分正文。不要粘贴含密钥或登录凭证的网址。'),
     el('p','','浏览器翻译使用已安装的英中翻译功能或 Mozilla 的 Bergamot 模型，正文在你的设备上处理。'+(WebReader.standalone?'本文件已内置语言包。':'语言包优先由本站提供，若下载中断会尝试从 Mozilla 获取。')),
     el('p','',access.personal?'个人 GPT 使用这台 Mac 上的密钥。选择 GPT 精译时，正文和标题经本机送到 OpenAI。只有你确认过的文章或本次授权的网站可以直接精译。设置新预算后，网站需要重新确认。':'手动精译需要你复制原文到 ChatGPT 或 Gemini。'+(access.allowed?'选用个人 GPT 时，文章和上下文会经服务端转发给 OpenAI，使用个人额度。':'')+'请遵循所用服务的数据政策。'),
-    el('h3','','记录与导出'),el('p','','网址文章默认在这个浏览器里保留最近 12 篇。可在阅读设置中关闭，并在「最近阅读」里清空。粘贴的正文不加到历史中。关闭页面前可下载独立的对照网页，文件是明文。'),
+    el('h3','','记录与导出'),el('p','','网址文章默认存在这个浏览器的「我的书架」。可以关闭或清空。用书签打开的整篇文章需要先开启自动保存。选段和粘贴的正文不自动保存。共享译稿由站点单独提供，个人内容和修改不会自动共享。导出的 HTML 文件是明文。'),
     el('p','','译文可能出错。数字变化、译文异常短等情况会给出提醒，无法识别所有误译。'));
   const credits=el('p','terms','阅读器使用 ');
   credits.append(link('Mozilla Readability',WebReader.standalone?'https://github.com/mozilla/readability':'./vendor/Readability-0.6.0.md'),' 和 ',link('Bergamot','https://github.com/mozilla/translations'),'（',link('MPL 2.0',WebReader.standalone?'https://mozilla.org/MPL/2.0/':'./mt/MPL-2.0.txt'),'）。');
@@ -1086,7 +1236,7 @@ function polishPanel(requested){
 
 
 const actions={
-  loadPack:openPack,
+  loadPack:openPack,sharedSample:sharedEdition,keepFullPage,
   open:()=>showForm(),pasteBody:()=>showForm(),history:historyPanel,search:openFind,stars:()=>starred(false),help,type:preferences,
   save:()=>save(),sentence:()=>switchMode('sentence'),paragraph:()=>switchMode('paragraph'),
   larger:()=>changeSize(1),smaller:()=>changeSize(-1),reset:()=>changeSize(null),
@@ -1172,12 +1322,12 @@ function showLatest(){
   if(!box.hidden){
     const head=el('div','specHead');head.append(el('span','','继续阅读'),button('全部记录','textButton',historyPanel));
     const rec=recent[0];
-    box.append(head,entry(rec.title,[rec.brief,rec.progress].filter(Boolean).join(' · '),()=>recall(rec.id)));
+    box.append(head,entry(rec.titleZh||rec.title,savedInfo(rec),()=>recall(rec.id)));
   }
 }
 function goHome(fromBack=false){
   if(!article)return;
-  if(!article.url&&!confirm('这篇正文没有自动保存。确定返回首页吗？')){
+  if((!storeable(article)||storePaused||saveFault)&&!article.shared&&!confirm('这篇正文没有自动保存。确定返回首页吗？')){
     if(fromBack)try{window.history.pushState({reading:true},'','#read');}catch{}
     return;
   }
@@ -1189,8 +1339,14 @@ function goHome(fromBack=false){
   mode=defaultEngine();draftEngine=null;
   closeDialogs();showLatest();showMode();adjustInput();style();scrollTo(0,0);io('title','');
 }
-window.addEventListener('popstate',()=>{if(article)goHome(true);});
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&article?.url)cache();});
+window.addEventListener('popstate',()=>{
+  if(location.hash===shelf.sampleHash){if(booted&&!article?.shared)sharedEdition();return;}
+  if(article)goHome(true);
+});
+window.addEventListener('hashchange',()=>{
+  if(booted&&location.hash===shelf.sampleHash&&!article?.shared)sharedEdition();
+});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&storeable(article))cache();});
 window.addEventListener('pagehide',()=>{if(article?.url)cache();});
 // A user paste into an empty local reader is a complete action. Typing/editing,
 // unpaired cloud use and paste into other controls require an explicit click.
@@ -1202,7 +1358,7 @@ function scheduleRead(field){
   const engine=home?mode:draftEngine;
   if(!booted||!content||activeFetch||!(engine==='browser'||access.personal&&engine==='gpt'))return;
   let url;
-  try{url=urlFor(content);if(url)WebReader.permitted(url);}catch{return;}
+  try{url=urlFor(content);if(url&&!shelf.isSample(url))WebReader.permitted(url);}catch{return;}
   if(!url&&(!/[a-z]{2}/i.test(content)||content.length<14||!/[a-z]\s+[a-z]/i.test(content)))return;
   autoTimer=setTimeout(()=>{
     if(field.value!==original||activeFetch||(home?mode:draftEngine)!==engine)return;
@@ -1234,7 +1390,7 @@ $('startInput').addEventListener('input',()=>{adjustInput();$('startError').hidd
 async function boot() {
   sampleText();
   $('capture').hidden=WebReader.standalone;
-  if(window.history.state?.reading||location.hash==='#read')try{window.history.replaceState(null,'',location.href.split('#')[0]);}catch{}
+  if(location.hash!==shelf.sampleHash&&(window.history.state?.reading||location.hash==='#read'))try{window.history.replaceState(null,'',location.href.split('#')[0]);}catch{}
   const ctx=await io('boot');
   exportStyle=ctx.style||'';
   try {
@@ -1243,6 +1399,7 @@ async function boot() {
     if(['day','night'].includes(s.skin))prefs.skin=s.skin;
     if(['sans','song'].includes(s.face))prefs.face=s.face;
     if(typeof s.remember==='boolean')prefs.remember=s.remember;
+    prefs.saveCaptures=s.saveCaptures===true;
     if(Number.isInteger(s.size))prefs.size=Math.min(5,Math.max(-2,s.size));
     if(['browser','gpt'].includes(s.engine))prefs.engine=s.engine;
   }catch {}
@@ -1274,11 +1431,12 @@ async function boot() {
   WebReader.receive((value,selected,source)=>{
     if(activeFetch||article||$('startInput').value||doc.querySelector('dialog[open]'))return;
     // Treat captured selections as text. A paired Mac checks the article and
-    // spending consent separately. Never persist the capture or follow a URL.
+    // spending consent separately. Full-page persistence is opt-in only.
     read(value,false,{source,capture:selected?'网页选段':'网页正文'});
   },()=>{
     if(!article&&!activeFetch&&!$('startInput').value)showForm('','这个网站限制了跨页传递。复制原文，在这里粘贴就能翻译。');
   });
+  if(location.hash===shelf.sampleHash)await sharedEdition();
   TranslatorKit.signal(text=>{browserProgress=text;if(mode==='browser')updateStatus();});
 }
 boot().catch(()=>{ $('startError').hidden=false;$('startError').textContent='页面初始化失败，请刷新重试。';});
