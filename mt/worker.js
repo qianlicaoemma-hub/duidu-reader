@@ -7,51 +7,69 @@ async function checksum(bytes){
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
 }
 async function download() {
-  const spec=await (await fetch('./weights.json')).json();
-  const results={},jobs=[];
+  const spec=await (await fetch('./weights.json?v=2.2')).json();
+  const results={},jobs=[],finished=new Set();
   const total=Object.values(spec).reduce((sum,item)=>sum+item.bytes,0);
-  let loaded=0;
+  const fileSize=3000000,chunk=500000;
+  let loaded=0,cache;
   const advance=n=>{loaded+=n;postMessage({type:'loading',loaded,total});};
-  let cache;
+  const key=(hash,start)=>new URL('./data/'+hash+(start===undefined?'':'/part-'+start),location.href).href;
+  const load=async(path,size,hash)=>{
+    try{
+      const bytes=await (await cache?.match(path))?.arrayBuffer();
+      if(bytes?.byteLength===size&&(!hash||await checksum(bytes)===hash))return new Uint8Array(bytes);
+      if(bytes)await cache.delete(path);
+    }catch{}
+  };
   try{cache=await self.caches?.open('duidu-en-zh-2');}catch{}
+  advance(0);
   for(const [name,info] of Object.entries(spec)) {
-    const path=new URL('./data/'+info.hash,location.href).href;
-    let previous;
-    try{previous=await (await cache?.match(path))?.arrayBuffer();}catch{}
-    if(previous&&previous.byteLength===info.bytes&&await checksum(previous)===info.hash) {
-      results[name]=new Uint8Array(previous);advance(info.bytes);continue;
-    }
-    if(previous)try{await cache.delete(path);}catch{}
+    const previous=await load(key(info.hash),info.bytes,info.hash);
+    if(previous){results[name]=previous;finished.add(name);advance(info.bytes);continue;}
     const bytes=results[name]=new Uint8Array(info.bytes);
-    const block=3000000;
-    for(let pos=0;pos<info.bytes;pos+=block) {
-      const end=Math.min(info.bytes,pos+block);
+    for(let pos=0;pos<info.bytes;pos+=chunk) {
+      const end=Math.min(info.bytes,pos+chunk),len=end-pos;
+      const path=key(info.hash,pos),digest=info.parts?.[pos/chunk];
+      const i=Math.floor(pos/fileSize),offset=i*fileSize;
+      const partSize=Math.min(fileSize,info.bytes-offset);
+      const source='./packs/'+name+'-'+info.hash.slice(0,12)+'-'+i+'.bin';
       jobs.push(async()=>{
-        for(let attempt=0;attempt<3;attempt++){
+        const stored=await load(path,len,digest);
+        if(stored){bytes.set(stored,pos);advance(len);return;}
+        for(let attempt=0;attempt<4;attempt++){
           const ctrl=new AbortController();
-          const timer=setTimeout(()=>ctrl.abort(),attempt===0?26000:55000);
-          try{
-            const onsite=attempt!==2;
-            const endpoint=onsite?'./packs/'+name+'-'+info.hash.slice(0,12)+'-'+(pos/block)+'.bin':info.url;
-            const r=await fetch(endpoint,{credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',
-              signal:ctrl.signal,cache:attempt===1?'reload':'default',headers:onsite?{}:{Range:'bytes='+pos+'-'+(end-1)}});
-            if(!r.ok || (!onsite && r.status!==206 && info.bytes>block)) {await r.body?.cancel();throw Error();}
-            const data=new Uint8Array(await r.arrayBuffer());
-            if(data.length!==end-pos)throw Error();
-            bytes.set(data,pos);advance(data.length);return;
-          } catch {if(attempt===2)throw Error('语言包下载中断，请检查网络后点「继续翻译」。');}
-          finally {clearTimeout(timer);}
+          const timer=setTimeout(()=>ctrl.abort(),[21000,25000,37000,58000][attempt]);
+          try {
+            const upstream=attempt===1;
+            const start=upstream?pos:pos-offset;
+            const response=await fetch(upstream?info.url:source,{
+              credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',
+              signal:ctrl.signal,cache:'no-store',headers:{Range:'bytes='+start+'-'+(start+len-1)}
+            });
+            if(!response.ok||response.status===200&&upstream&&info.bytes>fileSize){
+              await response.body?.cancel();throw Error('range');
+            }
+            let data=new Uint8Array(await response.arrayBuffer());
+            if(response.status===200&&data.length===(upstream?info.bytes:partSize))data=data.slice(start,start+len);
+            if(data.length!==len||digest&&await checksum(data)!==digest)throw Error('invalid');
+            bytes.set(data,pos);
+            if(cache)try{await cache.put(path,new Response(data));}catch{}
+            advance(len);return;
+          }catch{
+            if(attempt===3)throw Error('语言包连接中断。点「继续翻译」接着下载，或使用「AI 精译」。');
+          }finally{clearTimeout(timer);}
         }
       });
     }
   }
-  await Promise.all(Array.from({length:6},async()=>{while(jobs.length)await jobs.shift()();}));
-  for(const [name,info] of Object.entries(spec)) {
+  await Promise.all(Array.from({length:10},async()=>{while(jobs.length)await jobs.shift()();}));
+  for(const [name,info] of Object.entries(spec)){
+    if(finished.has(name))continue;
     if(await checksum(results[name])!==info.hash)throw Error('语言包校验失败，请刷新后重试。');
-    if(cache)try {
-      const path=new URL('./data/'+info.hash,location.href).href;
-      if(!await cache.match(path))await cache.put(path,new Response(results[name]));
-    } catch{}
+    if(cache)try{
+      await cache.put(key(info.hash),new Response(results[name]));
+      for(let pos=0;pos<info.bytes;pos+=chunk)await cache.delete(key(info.hash,pos));
+    }catch{}
   }
   return results;
 }

@@ -75,14 +75,14 @@ async function localProvider(){
 function mozilla(texts) {
   if(!worker) {
     const embedded=document.getElementById('embeddedEngine');
-    const url=embedded?URL.createObjectURL(new Blob([embedded.textContent],{type:'application/javascript'})):'./mt/worker.js?v=2.1.0';
+    const url=embedded?URL.createObjectURL(new Blob([embedded.textContent],{type:'application/javascript'})):'./mt/worker.js?v=2.2.0';
     worker=new Worker(url);
     if(embedded)setTimeout(()=>URL.revokeObjectURL(url),30000);
     worker.onerror=()=>resetWorker('浏览器未能启动翻译，请刷新页面或用「AI 精译」。');
     worker.onmessage=({data})=>{
       if(data.type==='loading'){
         const pct=Math.min(100,Math.round(100*data.loaded/data.total));
-        update('加载英语语言包 '+pct+'%');return;
+        update('加载英中语言包 '+pct+'%');return;
       }
       if(data.type==='ready'){update('');return;}
       if(data.type==='failure'){resetWorker(data.message);return;}
@@ -94,7 +94,7 @@ function mozilla(texts) {
   }
   return new Promise((resolve,reject)=>{
     const id=++nextId;
-    const timer=setTimeout(()=>resetWorker('语言包加载超时。请检查网络后重试，或用「AI 精译」。'),255000);
+    const timer=setTimeout(()=>resetWorker('语言包加载超时。请检查网络后重试，或用「AI 精译」。'),600000);
     pending.set(id,{resolve,reject,timer});worker.postMessage({texts,id});
   });
 }

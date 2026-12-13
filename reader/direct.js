@@ -65,40 +65,13 @@ async function direct(input,signal,timeout=14000) {
   signal.addEventListener('abort',stop,{once:true});
   const timer=setTimeout(stop,timeout);
   try{
-    const query=async(range)=>{
-      const headers={Accept:'text/html,application/xhtml+xml,text/plain;q=0.8'};
-      if(range)headers.Range=range;
-      const res=await fetch(url,{headers,credentials:'omit',mode:'cors',redirect:'error',referrerPolicy:'no-referrer',signal:abort.signal});
-      const type=res.headers.get('content-type')||'';
-      if(!res.ok||!/^text\/(html|plain)|^application\/xhtml\+xml/i.test(type)){
-        await res.body?.cancel();throw Error('网站没有返回可读的公开文章。');
-      }
-      return {type,res};
-    };
-    const limit=5*1024*1024;
-    let bytes,type;
-    // Start small on the example site's static server. Some networks interrupt
-    // long responses. A full 200 is also accepted if ranges are unsupported.
-    const step=8192;
-    const rangeable=new URL(url).hostname==='www.iankduncan.com';
-    const first=await query(rangeable?'bytes=0-'+(step-1):null);
-    type=first.type;
-    if(rangeable&&first.res.status===206){
-      const parts=[await readBytes(first.res,step)];
-      const etag=first.res.headers.get('etag');
-      let length=parts[0].length;
-      while(parts.at(-1).length===step){
-        if(length>=limit||parts.length>50)throw Error('本次没有读完，请粘贴网页正文。');
-        const range=await query('bytes='+length+'-'+(length+step-1));
-        if(range.res.status===200){parts.length=0;parts.push(await readBytes(range.res,limit));length=parts[0].length;break;}
-        const part=await readBytes(range.res,step);
-        if(etag&&etag!==range.res.headers.get('etag'))throw Error('网页内容已更新，请重试。');
-        if(part.length===step&&part.every((b,i)=>b===parts[0][i]))throw Error('未能读取下一段，请重试。');
-        parts.push(part);length+=part.length;
-      }
-      bytes=new Uint8Array(length);
-      let at=0;for(const p of parts){bytes.set(p,at);at+=p.length;}
-    }else bytes=await readBytes(first.res,limit);
+    const res=await fetch(url,{credentials:'omit',mode:'cors',redirect:'error',
+      referrerPolicy:'no-referrer',signal:abort.signal});
+    const type=res.headers.get('content-type')||'';
+    if(res.status!==200||!/^(?:text\/(?:html|plain)|application\/xhtml\+xml)(?:;|$)/i.test(type)){
+      await res.body?.cancel();throw Error('网站没有返回可读的公开文章。');
+    }
+    const bytes=await readBytes(res,5*1024*1024);
     const plain=/^text\/plain/i.test(type),text=decode(bytes,type);
     return {kind:plain?'text':'html',html:plain?text:cleanHTML(text),url};
   } finally{
@@ -113,8 +86,14 @@ async function read(value,signal,server){
     if(signal.aborted)throw Error('已取消。');
     return server(url,signal);
   }
-  try{return await direct(url,signal,27000);}
-  catch(e){if(signal.aborted)throw e;throw Error(helpText);}
+  try{return await direct(url,signal,15500);}
+  catch(e){
+    if(signal.aborted)throw e;
+    if(e.name==='AbortError'||new URL(url).hostname==='www.iankduncan.com'){
+      try{return await direct(url,signal,24000);}catch{}
+    }
+    throw Error(helpText);
+  }
 }
 // Runs only when the reader deliberately clicks the saved bookmark on a page.
 // The visible selection or article travels between two local tabs. The reader
