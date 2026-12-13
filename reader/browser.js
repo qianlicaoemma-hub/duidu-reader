@@ -302,3 +302,55 @@ globalThis.BrowserIO={browser,call,access:()=>access};
   }
   globalThis.DuiduShelf=Object.freeze({key,same,completed,buildSample,sampleHash,isSample,matchShared,fromFile});
 })();
+
+// Public addresses carry an edition ID or an ordinary article address only.
+// A link never encodes local content, device identity, a secret or API access.
+(() => {
+  'use strict';
+  const published='https://qianlicaoemma-hub.github.io/duidu-reader/';
+  const sample='#edition/save-button';
+  const ian='https://www.iankduncan.com/engineering/2026-11-19-smart-people-who-give-a-shit-use-tools';
+  const canonical=loc=>loc.origin+loc.pathname.replace(/\/index\.html$/,'/');
+  const base=()=>WebReader.standalone?published:canonical(location);
+  function normalized(raw){
+    if(typeof raw!=='string'||raw.length>2200)return '';
+    try{
+      const u=new URL(WebReader.permitted(DuiduShelf.key(raw)));
+      if(u.protocol!=='https:'||u.href.length>1600||/(?:^|\.)github\.io$/.test(u.hostname)&&u.hostname===new URL(published).hostname)return '';
+      // Only ordinary article identifiers survive. Other query parameters can
+      // contain private signatures, account names or sign-in invitations.
+      for(const [k,v] of u.searchParams){
+        if(!/^(?:p|page|year|id|article_id|post_id|story|lang|v)$/i.test(k)||!/^[\p{L}\d._-]{1,72}$/u.test(v))return '';
+      }
+      if(/(?:^|\/)(?:login|logout|unsubscribe|magic-link|reset-password|callback|activate|checkout|session|invite|auth)(?:\/|$)/i.test(u.pathname))return '';
+      return u.href;
+    }catch{return '';}
+  }
+  function link(article){
+    if(article?.shared==='save-button')return published+sample;
+    const u=normalized(article?.url||'');
+    if(!u)return '';
+    return published+(u===ian?'#ian':'#url/'+encodeURIComponent(u));
+  }
+  function route(hash){
+    if(hash===sample)return {type:'edition'};
+    if(hash==='#library')return {type:'library'};
+    if(hash==='#ian')return {type:'ian',url:ian};
+    if(hash?.startsWith('#url/')){
+      try{
+        const url=normalized(decodeURIComponent(hash.slice(5)));
+        if(url)return {type:url===ian?'ian':'source',url};
+      }catch{}
+      return {type:'invalid'};
+    }
+    return null;
+  }
+  function parse(raw){
+    try{
+      const u=new URL(raw);
+      if(u.username||u.password||![base(),published].includes(canonical(u)))return null;
+      return route(u.hash);
+    }catch{return null;}
+  }
+  globalThis.DuiduLinks=Object.freeze({published,ian,link,parse,route,normalized});
+})();

@@ -3,6 +3,7 @@
 const $=id=>document.getElementById(id);
 const doc=document, root=doc.documentElement;
 const paths={
+  share:'M12 15V2m-5 5 5-5 5 5 M5 10H3v11h18V10h-2',
   lock:'M6 10H18V21H6Z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3',
   help:'M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0 M9.3 9a2.8 2.8 0 1 1 4.1 2.5c-1.2.6-1.4 1.1-1.4 2.1 M12 17h.1',
   spark:'M11 3q1 8 9 9-8 1-9 9-1-8-9-9 8-1 9-9 M19 2v6 M16 5h6',
@@ -43,7 +44,7 @@ function button(label,cls,action,icon,title) {
   return n;
 }
 for(const n of doc.querySelectorAll('[data-icon]'))n.prepend(svg(n.dataset.icon));
-const example='https://www.iankduncan.com/engineering/2026-11-19-smart-people-who-give-a-shit-use-tools';
+const links=globalThis.DuiduLinks,example=links.ian;
 const io=BrowserIO.browser,shelf=globalThis.DuiduShelf;
 const appRoot=$('duidu');
 const fmt=n=>String(n).padStart(2,'0');
@@ -305,7 +306,8 @@ function useArticle(a) {
   restoreAnchor(a.anchor);holding=false;progress();
   scheduleCache(500);
   try {
-    const path=a.shared?shelf.sampleHash:'#read';
+    const shown=links.route(location.hash);
+    const path=a.shared?shelf.sampleHash:shelf.key(a.url)===example?'#ian':shown?.type==='source'&&shown.url===a.url?location.hash:'#read';
     const method=window.history.state?.reading||location.hash===path?'replaceState':'pushState';
     window.history[method]({reading:true},'',path);
   }catch{}
@@ -531,6 +533,7 @@ function busyForm(busy) {
 function abortRead(){
   if(!activeFetch)return;
   activeFetch=false;requestID++;io('abort').catch(()=>{});busyForm(false);updateStatus();
+  if($('startError').classList.contains('loading')){$('startError').hidden=true;$('startError').classList.remove('loading');}
   $('begin').textContent='开始对读';$('begin').disabled=false;
   if(!article)$('translationStatus').textContent='等待输入';
 }
@@ -629,7 +632,8 @@ async function read(raw,force=false,options={}) {
   let a;
   try {
     let url=options.capture?'':urlFor(t);
-    if(url&&shelf.isSample(url))return sharedEdition();
+    const publicRoute=url&&!force&&links.parse(url);
+    if(publicRoute)return openPublic(publicRoute);
     if(url) {
       if(!force&&prefs.remember) {
         const known=matchingUrl(url);
@@ -646,6 +650,10 @@ async function read(raw,force=false,options={}) {
         }
       }
       activeFetch=true;busyForm(true);$('error').hidden=true;
+      if(options.publicRead&&!article){
+        $('startError').hidden=false;$('startError').classList.add('loading');
+        $('startError').textContent='正在从 '+new URL(url).hostname.replace(/^www\./,'')+' 读取文章…';
+      }
       if(!article) {
         $('translationStatus').textContent='正在读取网页…';
         $('begin').textContent='正在读取网页…';$('begin').disabled=true;
@@ -707,9 +715,13 @@ async function read(raw,force=false,options={}) {
     if(version!==requestID)return;
     activeFetch=false;busyForm(false);
     showForm(t,shortErr(e));
+    if(options.publicRead&&!article){
+      const original=el('a','','打开原文');
+      original.href=t;original.rel='noopener noreferrer';original.target='_blank';$('startError').append(original);
+    }
     if(article)updateStatus();else $('translationStatus').textContent='等待输入';
   } finally {
-    if(version===requestID){$('begin').textContent='开始对读';$('begin').disabled=false;}
+    if(version===requestID){$('startError').classList.remove('loading');$('begin').textContent='开始对读';$('begin').disabled=false;}
   }
 }
 function edit(u) {
@@ -812,6 +824,130 @@ function sameTranslations(a,b){
   const bs=rows(b),as=rows(a);
   return bs.length===as.length&&as.every((p,i)=>p.zh===bs[i]?.zh);
 }
+// Reading links open a public address at the recipient. File sharing captures
+// just this rendition, never the sender's shelf, highlights or signed links.
+async function copyLink(text,btn,field){
+  try{
+    await navigator.clipboard.writeText(text);
+    if(btn&&field){
+      btn.textContent='已复制';clearTimeout(btn.wait);
+      btn.wait=setTimeout(()=>{btn.textContent='复制链接';},2600);
+    }else toast('已复制对读链接');
+  }catch{
+    if(!field){
+      const body=panel('share','复制对读链接');
+      body.append(el('p','','请复制下方的完整链接。'));
+      field=linkField(text);body.append(field);
+    }
+    field.focus();field.select();
+    if(btn&&btn.isConnected)btn.textContent='请手动复制';
+  }
+}
+function linkField(address){
+  const input=el('input','shareAddress');
+  input.readOnly=true;input.value=address;input.setAttribute('aria-label','对读链接');
+  input.addEventListener('click',()=>input.select());return input;
+}
+function linkBox(address){
+  const row=el('div','shareRow'),f=linkField(address);
+  const copy=button('复制链接','primary',()=>copyLink(address,copy,f));
+  row.append(f,copy);return row;
+}
+function sharePanel(){
+  if(!article)return;
+  const currentArticle=article,url=links.link(article);
+  const body=panel('share','分享这篇文章');
+  body.append(el('div','shareTitle',article.title?.parts?.[0]?.zh||titleOf(article)));
+  if(url){
+    body.append(el('p','shareSmall',article.shared?'任何人都能直接打开原版对照稿。你改过的句子只在本机。':
+      '朋友打开链接后，从作者网站读取原文并在自己的设备上翻译。链接不含你的译文。'));
+    if(!article.shared&&url!==links.published+'#ian')body.append(el('p','shareSmall',links.normalized(article.url)));
+    body.append(linkBox(url));
+  }
+  const box=el('div',url?'shareFile':'');
+  if(!shelf.completed(article)){
+    box.append(el('p','shareSmall','译完后还可以分享这一版对照稿。'));
+    if(!url)box.append(button('返回阅读','textButton',closeDialogs));
+  }else{
+    const title=titleOf(article).slice(0,60).replace(/[/\\?%*:|"<>\n]/g,'-');
+    const html=exportHTML(true),file=typeof File==='function'?new File([html],title+' · 对读.html',{type:'text/html'}):null;
+    let shareable=false;
+    try{shareable=!!(file&&navigator.share&&navigator.canShare?.({files:[file]}));}catch{}
+    const saveFile=async()=>{
+      if(currentArticle!==article)return;
+      try{await io('save',{html,name:title});closeDialogs();toast('已保存这份对照稿，可把 HTML 文件发给朋友。');}
+      catch{box.append(el('p','err','文件没能保存，请检查浏览器下载权限后重试。'));}
+    };
+    if(shareable)box.append(button('分享这份对照稿',url?'textButton':'primary',async()=>{
+      try{await navigator.share({title,files:[file]});closeDialogs();}
+      catch(e){if(e.name!=='AbortError')await saveFile();}
+    },'share'));
+    box.append(button(shareable?'另存文件':'保存这份对照稿',url||shareable?'textButton':'primary',saveFile,'save'));
+    box.append(el('p','shareSmall',(!url?'这篇没有可分享的公开网址。':'')+
+      'HTML 文件保留本篇的中英文和你的修订，任何浏览器都能读。不会附带你的书签和阅读记录。'));
+  }
+  body.append(box);
+}
+function openLibrary(){
+  const body=panel('library','公开书库'),search=el('input','shelfSearch');
+  search.type='search';search.placeholder='搜索中英文标题、作者或原文链接';
+  search.setAttribute('aria-label','在公开书库搜索');search.autocomplete='off';
+  const list=el('div','catalogList'),empty=el('p','shelfEmpty','书库中还没有这篇文章。可以回首页粘贴原文链接。');
+  const entries=[...$('editionShelf').querySelectorAll('.catalogRow')].map(row=>{
+    const copy=row.cloneNode(true);copy.querySelectorAll('[id]').forEach(n=>n.removeAttribute('id'));
+    const link=copy.querySelector('a'),hash=link.getAttribute('href'),copyButton=copy.querySelector('button');
+    copyButton.onclick=()=>copyLink(links.published+hash);
+    link.onclick=e=>addressClick(e,hash);
+    list.append(copy);
+    return {copy,link,label:(copy.textContent+' '+hash+' '+(hash==='#ian'?example:'')).toLowerCase()};
+  });
+  const filter=()=>{
+    let hits=0;
+    for(const {copy,label} of entries){
+      copy.hidden=!label.includes(search.value.trim().toLowerCase());if(!copy.hidden)hits++;
+    }
+    empty.hidden=!!hits;
+  };
+  search.oninput=filter;
+  search.onkeydown=e=>{
+    const matches=entries.filter(v=>!v.copy.hidden);
+    if(e.key==='Enter'&&!e.isComposing&&matches.length===1){e.preventDefault();matches[0].link.click();}
+  };
+  const footer=el('div','libraryLinks');
+  footer.append(el('span','editionMeta','个人书架不会出现在这里。'),
+    button('复制书库链接','textButton',()=>copyLink(links.published+'#library'),'link'));
+  body.append(search,list,empty,footer);filter();
+  if(window.matchMedia?.('(min-width: 720px)').matches)search.focus();
+}
+function addressClick(event,hash){
+  if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||event.button>0)return;
+  event.preventDefault();openPublic(links.route(hash));
+}
+function openPublic(route){
+  if(!route)return;
+  clearTimeout(autoTimer);
+  if(route.type==='edition')return sharedEdition();
+  if(route.type==='library')return openLibrary();
+  if(route.type==='invalid'){showForm('','这条对读链接不完整，请检查原文网址。');return;}
+  closeDialogs();
+  if(route.type==='ian'){
+    if(article?.url&&shelf.key(article.url)===example)return;
+    if(activeFetch)abortRead();
+    // An incoming link never inherits an API user's paid translation mode.
+    return read(example,false,{engine:'browser',publicRead:true});
+  }
+  if(route.type==='source'){
+    // Show the destination before contacting an arbitrary third party.
+    const url=route.url;
+    const body=panel('address','来自 '+new URL(url).hostname+' 的文章');
+    body.append(el('p','',url),el('p','shareSmall','用浏览器从这个网站读取正文并在本机翻译，不会调用付费服务。'));
+    const bar=el('div','modalFoot');
+    bar.append(button('取消','textButton',closeDialogs),button('打开并对读','primary',()=>{
+      closeDialogs();read(url,false,{engine:'browser',publicRead:true});
+    }));body.append(bar);
+  }
+}
+
 function historyPanel() {
   if(!article)showLatest();
   if(storeable(article)&&!storePaused&&!saveFault)cache();
@@ -1101,9 +1237,19 @@ function closeFind() {
 
 // Produce a script-free local document. Text and link nodes have already been
 // reconstructed using textContent and checked HTTP(S) URLs only.
-function exportHTML() {
+function exportHTML(forSharing=false) {
   const copy=$('paper').cloneNode(true);
   copy.querySelectorAll('button:not(.number),#end,#source[hidden],#translationNote').forEach(n=>n.remove());
+  if(forSharing){
+    copy.querySelectorAll('.marked').forEach(n=>n.classList.remove('marked'));
+    copy.querySelectorAll('.number').forEach(n=>n.setAttribute('aria-pressed','false'));
+    copy.querySelectorAll('a').forEach(a=>{
+      if(a.id==='source'){a.remove();return;}
+      a.replaceWith(doc.createTextNode(a.textContent));
+    });
+    copy.querySelectorAll('[title],[aria-label]').forEach(n=>{n.removeAttribute('title');n.removeAttribute('aria-label');});
+    copy.querySelectorAll('#meta span').forEach(n=>{if(article.url&&n.textContent===new URL(article.url).hostname.replace(/^www\./,''))n.remove();});
+  }
   copy.querySelectorAll('.current,.matched').forEach(n=>n.classList.remove('current','matched'));
   copy.querySelectorAll('mark').forEach(n=>n.replaceWith(doc.createTextNode(n.textContent)));
   copy.querySelectorAll('.number').forEach(n=>n.replaceWith(el('span','number',n.getAttribute('aria-pressed')==='true'?'★':n.dataset.label==='☆'?'':n.dataset.label)));
@@ -1236,7 +1382,9 @@ function polishPanel(requested){
 
 
 const actions={
-  loadPack:openPack,sharedSample:sharedEdition,keepFullPage,
+  loadPack:openPack,sharedSample:e=>addressClick(e,shelf.sampleHash),keepFullPage,
+  readIan:e=>addressClick(e,'#ian'),shareIan:()=>copyLink(links.published+'#ian'),
+  shareSample:()=>copyLink(links.published+shelf.sampleHash),shareRead:sharePanel,browseLibrary:openLibrary,
   open:()=>showForm(),pasteBody:()=>showForm(),history:historyPanel,search:openFind,stars:()=>starred(false),help,type:preferences,
   save:()=>save(),sentence:()=>switchMode('sentence'),paragraph:()=>switchMode('paragraph'),
   larger:()=>changeSize(1),smaller:()=>changeSize(-1),reset:()=>changeSize(null),
@@ -1340,11 +1488,18 @@ function goHome(fromBack=false){
   closeDialogs();showLatest();showMode();adjustInput();style();scrollTo(0,0);io('title','');
 }
 window.addEventListener('popstate',()=>{
-  if(location.hash===shelf.sampleHash){if(booted&&!article?.shared)sharedEdition();return;}
+  if(links.route(location.hash))return;
   if(article)goHome(true);
+  else if(activeFetch)abortRead();
 });
 window.addEventListener('hashchange',()=>{
-  if(booted&&location.hash===shelf.sampleHash&&!article?.shared)sharedEdition();
+  const incoming=links.route(location.hash);
+  if(booted&&incoming)openPublic(incoming);
+});
+$('panel').addEventListener('close',()=>{
+  if(!$('panel').open&&location.hash==='#library'){
+    try{window.history.replaceState(null,'',location.href.split('#')[0]);}catch{}
+  }
 });
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&storeable(article))cache();});
 window.addEventListener('pagehide',()=>{if(article?.url)cache();});
@@ -1358,7 +1513,7 @@ function scheduleRead(field){
   const engine=home?mode:draftEngine;
   if(!booted||!content||activeFetch||!(engine==='browser'||access.personal&&engine==='gpt'))return;
   let url;
-  try{url=urlFor(content);if(url&&!shelf.isSample(url))WebReader.permitted(url);}catch{return;}
+  try{url=urlFor(content);if(url&&!links.parse(url))WebReader.permitted(url);}catch{return;}
   if(!url&&(!/[a-z]{2}/i.test(content)||content.length<14||!/[a-z]\s+[a-z]/i.test(content)))return;
   autoTimer=setTimeout(()=>{
     if(field.value!==original||activeFetch||(home?mode:draftEngine)!==engine)return;
@@ -1390,7 +1545,7 @@ $('startInput').addEventListener('input',()=>{adjustInput();$('startError').hidd
 async function boot() {
   sampleText();
   $('capture').hidden=WebReader.standalone;
-  if(location.hash!==shelf.sampleHash&&(window.history.state?.reading||location.hash==='#read'))try{window.history.replaceState(null,'',location.href.split('#')[0]);}catch{}
+  if(!links.route(location.hash)&&(window.history.state?.reading||location.hash==='#read'))try{window.history.replaceState(null,'',location.href.split('#')[0]);}catch{}
   const ctx=await io('boot');
   exportStyle=ctx.style||'';
   try {
@@ -1436,7 +1591,8 @@ async function boot() {
   },()=>{
     if(!article&&!activeFetch&&!$('startInput').value)showForm('','这个网站限制了跨页传递。复制原文，在这里粘贴就能翻译。');
   });
-  if(location.hash===shelf.sampleHash)await sharedEdition();
+  const incoming=links.route(location.hash);
+  if(incoming)await openPublic(incoming);
   TranslatorKit.signal(text=>{browserProgress=text;if(mode==='browser')updateStatus();});
 }
 boot().catch(()=>{ $('startError').hidden=false;$('startError').textContent='页面初始化失败，请刷新重试。';});

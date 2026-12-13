@@ -7,7 +7,7 @@
 <title>对读 · 英中对照阅读</title>
 <meta name="duidu-mode" content="pages"><link rel="icon" href="./favicon.svg">
 <link rel="stylesheet" href="./reader/reader.css?v=1cd2611e20">
-<link rel="stylesheet" href="./reader/web.css?v=62d276d6fc">
+<link rel="stylesheet" href="./reader/web.css?v=30ae448c55">
 </head><body><div id="duidu" class="welcome">
   <header id="top">
     <div class="toolbar">
@@ -83,12 +83,22 @@
     <div><strong>拖到书签栏，以后点一下就能读</strong><p>在英文网页上点这个书签，自动对照翻译。选中一段，就只读那一段。</p></div>
   </div>
   <section id="lastRead" hidden></section>
-  <section id="editionShelf" aria-label="共享译稿">
-    <div class="specHead"><span>共享译稿</span><span class="editionHint">已译好，打开即读</span></div>
-    <button id="sharedSample" type="button">
+  <section id="editionShelf" aria-label="公开书库">
+    <div class="specHead"><span>公开书库</span><button id="browseLibrary" type="button" data-icon="search">查找文章</button></div>
+    <div class="catalogRow">
+      <a id="readIan" class="editionBook" href="#ian">
+        <span class="editionTitles"><strong>用上 AI，工程师就不走心了吗？</strong><span lang="en">Smart People Who Give a Shit Use Tools</span></span>
+        <span class="editionMeta">Ian K. Duncan · 原站快译</span>
+      </a>
+      <button id="shareIan" type="button" class="icon" aria-label="复制 Ian Duncan 的对读链接" title="复制对读链接" data-icon="link"></button>
+    </div>
+    <div class="catalogRow">
+    <a id="sharedSample" class="editionBook" href="#edition/save-button">
       <span class="editionTitles"><strong>那个人人都爱点的按钮</strong><span lang="en">The Button Everyone Loved</span></span>
-      <span class="editionMeta">对读原创 · 11 句</span>
-    </button>
+      <span class="editionMeta">对读原创 · 已有译稿</span>
+      </a>
+      <button id="shareSample" type="button" class="icon" aria-label="复制原创对照稿链接" title="复制对照稿链接" data-icon="link"></button>
+    </div>
   </section>
   <section class="specimen" aria-label="对照示例">
     <div class="specHead"><span>对照示例</span><button id="swapExample" data-icon="refresh">换一组</button></div>
@@ -97,7 +107,7 @@
 
 </section>
     <article id="paper" hidden>
-      <div id="metaLine"><div id="meta"></div><button id="keepFullPage" class="textButton" data-icon="book" hidden>存到书架</button><a id="source" href="#" rel="noopener noreferrer" target="_blank" data-icon="link">查看原文</a></div>
+      <div id="metaLine"><div id="meta"></div><button id="keepFullPage" class="textButton" data-icon="book" hidden>存到书架</button><button id="shareRead" class="textButton" data-icon="share">分享</button><a id="source" href="#" rel="noopener noreferrer" target="_blank" data-icon="link">查看原文</a></div>
       <div id="caution" hidden><span></span><button id="pasteBody">改贴正文</button></div>
       <aside id="translationNote" hidden><span id="issueText" role="status"></span><button id="switchEngine">翻译方式</button></aside>
       <div id="headline"></div>
@@ -142,8 +152,8 @@
 </div><noscript>对读需要 JavaScript 才能处理文章。</noscript>
 <script src="./vendor/Readability.js?v=34dcab3d08"></script>
 <script src="./reader/article.js?v=6744e92ca3"></script>
-<script src="./reader/translate.js?v=0491563e03"></script>
+<script src="./reader/translate.js?v=50b390ae3f"></script>
 <script src="./reader/direct.js?v=18299342e2"></script>
-<script src="./reader/browser.js?v=9275d1e120"></script>
-<script src="./reader/reader.js?v=afcc8dee99"></script>
+<script src="./reader/browser.js?v=f77c5cb2a7"></script>
+<script src="./reader/reader.js?v=7b3fae1eee"></script>
 </body></html>

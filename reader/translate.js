@@ -122,6 +122,25 @@ function workTicket(u) {
 // Help a small translation model with ambiguous terms. Never alter the source
 // column. Full sentences or documents are not stored in these dictionaries.
 function understandable(u,x) {
+  // In technical writing people are being described through metaphors.
+  // Resolve the implied object or role before handing it to the small model.
+  if(u.tech)x=x
+    .replace(/\bamplif(y|ies) (?:whoever is (?:sitting )?at the keyboard|whoever uses (?:it|them)|the (?:one|person) (?:sitting )?at the keyboard)\b/gi,
+      (_,v)=>'amplif'+v+" the strengths and weaknesses of the user")
+    .replace(/\bamplif(y|ies) who (?:we|you|they) (?:already )?are\b/gi,(_,v)=>'amplif'+v+" people's existing strengths and weaknesses")
+    .replace(/\bdeeply curious\b/gi,'very curious')
+    .replace(/\bmultiply what they can build and verify\b/gi,'can build far more software and test it more thoroughly')
+    .replace(/\b(lazy|careless) ones\b/gi,(m,adj)=>/\bengineers\b/i.test(x)?adj+' engineers':m)
+    .replace(/\bcan,? for now,? coast as meat proxies\b/gi,'can still avoid real work by acting as messengers for AI')
+    .replace(/\bhappy path\b/gi,'normal case')
+    .replace(/\beyeballed the diff\b/gi,'quickly read the code changes')
+    .replace(/\bother fires (?:were |are )?waiting\b/gi,'other urgent issues needed attention')
+    .replace(/\bshipping carelessness at a slower clip\b/gi,'releasing the same poor quality code more slowly')
+    .replace(/\bedge cases\b/gi,'boundary conditions')
+    .replace(/\bthe bill coming due for\b/gi,'the price we now pay for')
+    .replace(/\b(?:green linter|green lint check)\b/gi,'successful automatic code check')
+    .replace(/\b(?:giving|give|gives) a (?:shit|damn) about\b/gi,v=>/^giving/i.test(v)?'taking real responsibility for':/^gives/i.test(v)?'really cares about':'really care about')
+    .replace(/\b(?:giving up on giving a (?:shit|damn))\b/gi,'no longer taking your work seriously');
   let t=x.replace(/[‘’]/g,"'").replace(/[“”]/g,'"')
    .replace(/\bwho (?:give|gives) a (?:shit|damn)(?!\s+(?:about|for|whether|if|what|how|when|why)\b)\b/gi,m=>/gives/.test(m)?'who takes their work seriously':'who take their work seriously')
    .replace(/\b(save|saves|saved|saving) (me|us|you|them|him|her) ((?:any |a lot of |much |some )?)time\b/gi,(m,v,who,q)=>({save:'reduce',saves:'reduces',saved:'reduced',saving:'reducing'})[v.toLowerCase()]+' '+(q.trim()==='any'?'any of ':'')+'the time '+({me:'I',us:'we',you:'you',them:'they',him:'he',her:'she'})[who.toLowerCase()]+' need')
@@ -130,7 +149,7 @@ function understandable(u,x) {
    .replace(/\bpeel back the curtain on\b/gi,'take a close look at')
    .replace(/\bkeep(?:ing)? the lights on\b/gi,'keep everything running')
    .replace(/\bcoast as\b/gi,'get by as')
-   .replace(/\bmeat prox(y|ies)\b/gi,'human intermediaries')
+   .replace(/\bmeat prox(y|ies)\b/gi,(_,end)=>end.toLowerCase()==='y'?'human messenger':'human messengers')
    .replace(/\bcall(?:ed)? it a day\b/gi,m=>m.toLowerCase().startsWith('called')?'finished work for the day':'finish work for the day');
   if(workTicket(u)) t=t.replace(/\bticket(s?)\b/gi,'work order$1');
   if(u.tech)t=t.replace(/\bLLMs\b/g,'large language models').replace(/\bLLM\b/g,'large language model')
@@ -172,6 +191,23 @@ function polish(u,result) {
   }
   if(u.tech)zh=zh.replace(/大型语言模型|大型語言模型|大规模语言模型|庞大的语言模式/g,'大语言模型')
     .replace(/代码合并要求/g,'代码合并请求').replace(/国家机器/g,/\bstate machines?\b/i.test(u.part.text)?'状态机':'国家机器');
+  if(u.tech){
+    if(/\bamplif(?:y|ies)\b/i.test(u.part.text)){
+      zh=zh.replace(/大语言模型(大多|主要|通常|往往)(?:会)?放大(?:使用者|用户)的(?:优势和弱点|优势和劣势|优点和缺点|优点和弱点|长处和短处|长处和弱点|优缺点|强项和弱点|强项和弱项)/g,'大模型往往会把你的长处和短处一起放大');
+    }
+    if(/\bmeat prox(?:y|ies)\b/i.test(u.part.text)){
+      zh=zh.replace(/懒惰的工程师(?:们)?/g,'爱偷懒的工程师')
+        .replace(/(?:仍然|仍)(?:可以|能)通过充当(?:人工智能|AI)的(?:人类)?信使来逃避实际工作/g,'暂时还能靠给 AI 当传话筒混日子')
+        .replace(/人工智能的(?:人类)?信使/g,'AI 的传话筒');
+    }
+    if(/\bmultiply what .+ (?:build|make) and verify\b/i.test(u.part.text)){
+      zh=zh.replace(/可以(?:构建|制造|开发)更多软件并进行更彻底的测试/g,'能做出更多东西，也能把测试做得更细').replace(/[;；](?=[爱懒])/g,'。');
+    }
+    if(/\b(?:the )?happy path\b/i.test(u.part.text))zh=zh.replace(/快乐路径|幸福之路|正常病例/g,'正常流程');
+    if(/\bboundary conditions\b|\bedge cases\b/i.test(u.part.text))zh=zh.replace(/边界条件|边缘病例|边缘案件/g,'边界情况');
+    if(/\b(?:ship|shipped|shipping) (?:software|code|carelessness)\b/i.test(u.part.text))zh=zh.replace(/航运|运送|运输|装运/g,'发布');
+    if(/\bvery curious|\bdeeply curious/i.test(u.part.text))zh=zh.replace(/非常有好奇心、认真的|非常好奇、认真的|非常好奇和认真的|非常好奇，尽责的/g,'好奇心强、做事又上心的');
+  }
   if(u.tech&&/\bhand[- ]assembl(?:e|ed|ing)\b/i.test(u.part.text))zh=zh.replace(/组装指令|装配指令/g,'汇编指令').replace(/机器代码/g,'机器码');
   if(u.bi===-1&&!/[.!?]$/.test(u.part.text))zh=zh.replace(/。$/,'');
   if(/\bwho (?:give|gives) a (?:shit|damn)\b/i.test(u.part.text))zh=zh.replace(/认真对待(?:自己)?工作的/g,'做事上心的');

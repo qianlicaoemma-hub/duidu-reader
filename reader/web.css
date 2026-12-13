@@ -166,12 +166,12 @@ html:has(dialog[open]){overflow:hidden}
 #editionShelf{margin:26px 3px 0}
 #editionShelf .specHead,#lastRead .specHead{color:var(--muted);font-size:.92rem;letter-spacing:.02em}
 #editionShelf .editionHint{font-size:.83rem;letter-spacing:0}
-#sharedSample{width:100%;display:flex;justify-content:space-between;align-items:center;gap:14px;border-bottom:1px solid var(--line);border-radius:0;margin-top:0;padding:16px 6px;white-space:normal;text-align:left}
-#sharedSample .editionTitles{display:grid;gap:3px}
+.editionBook{min-width:0;flex:1;text-decoration:none;color:var(--ink);display:flex;justify-content:space-between;align-items:center;gap:14px;border-radius:0;margin-top:0;padding:16px 3px;white-space:normal;text-align:left}
+.editionBook .editionTitles{display:grid;gap:3px}
 .editionTitles strong{font-size:1.16rem;font-family:var(--hans);font-weight:650}
 .editionTitles [lang=en]{font:1.06rem/1.34 var(--latin);color:var(--muted)}
 .editionMeta{color:var(--muted);font-size:.85rem;white-space:nowrap}
-#sharedSample:hover{background:var(--mist)}
+.editionBook:hover{background:var(--mist)}
 #editionShelf+.specimen{margin-top:30px}
 #lastRead .historyRow{margin-top:8px}
 #keepFullPage{gap:6px;margin-left:auto}
@@ -199,7 +199,49 @@ html:has(dialog[open]){overflow:hidden}
   .shelfTools{align-items:stretch;gap:6px;flex-wrap:wrap}
   #panel .shelfSearch{flex-basis:100%;width:100%}
   .shelfTools .textButton{justify-content:start;padding:7px 0}
-  #sharedSample{align-items:flex-start;flex-direction:column;gap:7px}
+  .editionBook{align-items:flex-start;flex-direction:column;gap:7px}
 }
 
 .welcome #history{min-width:max-content}.shelfItems .danger{white-space:nowrap} #metaLine #keepFullPage{white-space:nowrap}
+
+.catalogRow{display:flex;gap:14px;align-items:center;border-bottom:1px solid var(--line)}
+.catalogRow>.icon{width:36px;height:36px;flex:none;color:var(--accent)}
+.catalogRow>.icon .glyph{height:18px;width:18px}
+.catalogRow:focus-within,.catalogRow:hover{background:var(--mist)}
+.editionBook:focus-visible{outline-offset:-2px}
+.editionBook .editionTitles{overflow-wrap:anywhere}
+.editionBook .editionMeta{font-family:var(--ui)}
+#metaLine #shareRead{gap:5px;white-space:nowrap;padding:5px 6px;color:var(--accent);margin-left:auto}
+#metaLine #shareRead .glyph{width:16px;height:16px}
+#metaLine #keepFullPage:not([hidden])+#shareRead{margin-left:0}
+#metaLine #source{white-space:nowrap}
+#panel[data-tab=library]{width:min(640px,94vw)}
+#panel[data-tab=library] .shelfSearch{display:block;width:100%;margin-top:15px}
+#panel .catalogRow .editionBook strong{font-size:1.05rem}
+#panel .catalogRow .editionBook{flex-direction:column;align-items:flex-start;gap:7px}
+#panel .catalogRow .editionBook [lang=en]{font-size:1rem}
+#panel .libraryLinks{display:flex;gap:10px;justify-content:space-between;align-items:center;margin:15px 0 0;flex-wrap:wrap}
+#panel .libraryLinks .textButton{gap:6px}
+#panel .shareAddress{border:1px solid var(--line);border-radius:9px;padding:12px 11px;color:var(--ink);font-size:.91rem;background:var(--paper);width:100%;min-width:0}
+#panel .shareRow{display:flex;align-items:center;gap:9px;margin:14px 0 12px}
+#panel .shareRow button{flex:none}
+#panel .shareFile{border-top:1px solid var(--line);margin-top:18px;padding-top:14px}
+#panel .shareFile button{gap:6px;padding-inline:0}
+#panel .shareFile p{margin-top:3px}
+#panel .shareSmall{font-size:.84rem;line-height:1.68;margin-top:9px}
+#panel .shareCopied{color:var(--accent)}
+#panel .shareTitle{margin-top:15px;font-family:var(--hans);font-size:1.19rem;line-height:1.5}
+#empty .catalogRow:last-child{border-bottom:0}
+#empty #startError a{color:var(--accent);text-underline-offset:3px;margin-left:8px}
+#empty #startError.loading{color:var(--muted)}
+@media(max-width:720px){
+  .editionBook{flex-direction:column;align-items:flex-start;gap:7px}
+  .catalogRow{gap:5px}.editionTitles strong{font-size:1.07rem}
+  .editionBook .editionTitles [lang=en]{font-size:1.01rem}
+  #metaLine #shareRead{margin-left:0}
+  #metaLine{flex-wrap:wrap;gap:6px 14px}
+  #metaLine #meta{flex:1 1 100%}
+  #metaLine #source{margin-left:auto}
+  #panel .shareRow{flex-wrap:wrap}
+  #panel .shareRow button{width:100%}
+}
