@@ -2,7 +2,7 @@
   'use strict';
   function domainFor(article) {
     const sample= [article.title?.text,...article.blocks.slice(0,24).map(b=>b.text)].join(' ').slice(0,14000);
-    return /\b(?:programmers?|software|monorepo|codebase|code review|javascript|github|stack trace|large language models?|compilers?|APIs?|LLMs?|coding|debugging|algorithms?|developers?)\b/i.test(sample);
+    return /\b(?:programmers?|software|monorepo|codebase|code review|javascript|github|stack trace|large language models?|compilers?|APIs?|LLMs?|coding|debugging|algorithms?|developers?|(?:shipped|released|deployed|applied) (?:a |the )?(?:security )?patch(?:es)?|bug (?:fix|report)s?|issue tracker|jira)\b/i.test(sample);
   }
   function itemsFor(article) {
     const units=[];
@@ -53,13 +53,19 @@
     if (!/\p{Script=Han}/u.test(t)&&s.split(' ').length>3)return '译文中没有中文，请核实原句';
     return '';
   }
-let worker=null,nextId=0,chromeModel=null,ready=null;
+let worker=null,nextId=0,chromeModel=null,ready=null,idleTimer=null;
 const pending=new Map();
 let update=()=>{};
 function signal(fn){update=fn;}
+// A slow first download can take many minutes. Only stop a stalled worker.
+function watchWorker(){
+  clearTimeout(idleTimer);
+  idleTimer=pending.size?setTimeout(()=>resetWorker('翻译长时间没有进展。请检查网络，点「继续翻译」接着试。'),240000):null;
+}
 function resetWorker(message){
+  clearTimeout(idleTimer);idleTimer=null;
   worker?.terminate();worker=null;ready=null;
-  for(const {reject,timer} of pending.values()){clearTimeout(timer);reject(Error(message));}
+  for(const {reject} of pending.values())reject(Error(message));
   pending.clear();update('');
 }
 async function localProvider(){
@@ -81,31 +87,34 @@ async function warm(){
 function mozilla(texts) {
   if(!worker) {
     const embedded=document.getElementById('embeddedEngine');
-    const url=embedded?URL.createObjectURL(new Blob([embedded.textContent],{type:'application/javascript'})):'./mt/worker.js?v=2.4.0';
-    worker=new Worker(url);
+    const url=embedded?URL.createObjectURL(new Blob([embedded.textContent],{type:'application/javascript'})):'./mt/worker.js?v=2.4.1';
+    const active=worker=new Worker(url);
+    let lastLoaded=-1;
     if(embedded)setTimeout(()=>URL.revokeObjectURL(url),30000);
-    worker.onerror=()=>resetWorker('浏览器未能启动翻译，请刷新页面或用「AI 精译」。');
+    worker.onerror=()=>{if(worker===active)resetWorker('浏览器未能启动翻译，请刷新页面或用「AI 精译」。');};
     worker.onmessage=({data})=>{
+      if(worker!==active)return;
       if(data.type==='loading'){
+        if(data.loaded<=lastLoaded)return;
+        lastLoaded=data.loaded;watchWorker();
         const pct=Math.min(100,Math.round(100*data.loaded/data.total));
         update('加载英中语言包 '+pct+'%');return;
       }
-      if(data.type==='ready'){update('');return;}
+      if(data.type==='ready'){watchWorker();update('');return;}
       if(data.type==='failure'){resetWorker(data.message);return;}
       const row=pending.get(data.id);if(!row)return;
-      pending.delete(data.id);clearTimeout(row.timer);
+      pending.delete(data.id);watchWorker();
       row.resolve(data.translations);
     };
     update('正在准备浏览器翻译…');
   }
   return new Promise((resolve,reject)=>{
     const id=++nextId;
-    const timer=setTimeout(()=>resetWorker('语言包加载超时。请检查网络后重试，或用「AI 精译」。'),600000);
-    pending.set(id,{resolve,reject,timer});worker.postMessage({texts,id});
+    pending.set(id,{resolve,reject});watchWorker();worker.postMessage({texts,id});
   });
 }
 const ticket=/\btickets?\b/i;
-const travel=/\b(?:train|sports?|cinema|admission|ticket office|movies?|airline|rail|flight|concert|theater|theatre|lottery|parking|board(?:ing)?|fares?|bought|discount)\b/i;
+const travel=/\b(?:trains?|sports?|cinema|admission|ticket office|movies?|airline|rail|flights?|concerts?|theater|theatre|lottery|parking|board(?:ing)?|fares?|bought|discount|bus|plane|tickets? to|season tickets?|speeding)\b/i;
 function workTicket(u) {
   return ticket.test(u.part.text)&&!travel.test([u.title,u.prev,u.part.text].join(' '))&&
     (u.tech||/\b(?:support|resolve[ds]?|assignee|assigned|triage|issue tracker|jira|help desk)\b/i.test(u.part.text));
@@ -157,6 +166,10 @@ function polish(u,result) {
   if(/\b(?:shipped|released) (a |the )?patch\b/i.test(u.part.text))zh=zh.replace(/(?:寄|发布|发行)了(?:一片|一个|一块)?补丁/g,'发了个补丁');
   if(workTicket(u))zh=zh.replace(/^此工单/,'这张工单').replace(/工单仍然开张/g,'工单还没处理完');
   if(u.tech&&/\bbugs?\b/i.test(u.part.text)&&!/(security|vulnerabilit|exploit)/i.test(u.part.text))zh=zh.replace(/漏洞/g,'程序错误').replace(/该软件有程序错误/g,'这个软件出了点问题').replace(/修复了这个程序错误/g,'修好了这个问题');
+  if(u.tech&&/\bteams?\b/i.test(u.part.text)&&!/\b(?:football|soccer|basketball|sports?|league|baseball|ball|match|players?|coach|footballers?)\b/i.test(u.part.text)){
+    zh=zh.replace(/球队/g,'团队');
+    if(/\bdeadlines?\b/i.test(u.part.text))zh=zh.replace(/错过截止日期/g,'错过截止时间').replace(/可能使团队损失/g,'可能会让团队损失');
+  }
   if(u.tech)zh=zh.replace(/大型语言模型|大型語言模型|大规模语言模型|庞大的语言模式/g,'大语言模型')
     .replace(/代码合并要求/g,'代码合并请求').replace(/国家机器/g,/\bstate machines?\b/i.test(u.part.text)?'状态机':'国家机器');
   if(u.tech&&/\bhand[- ]assembl(?:e|ed|ing)\b/i.test(u.part.text))zh=zh.replace(/组装指令|装配指令/g,'汇编指令').replace(/机器代码/g,'机器码');

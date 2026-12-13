@@ -34,10 +34,10 @@ async function download() {
       const i=Math.floor(pos/fileSize),offset=i*fileSize;
       const partSize=Math.min(fileSize,info.bytes-offset);
       const source=smallFiles?'./blocks/'+digest.slice(0,20)+'.bin':'./packs/'+name+'-'+info.hash.slice(0,12)+'-'+i+'.bin';
-      jobs.push(async()=>{
+      jobs.push(async(lastTry=false)=>{
         const stored=await load(path,len,digest);
         if(stored){bytes.set(stored,pos);advance(len);return;}
-        for(let attempt=0;attempt<4;attempt++){
+        for(let attempt=lastTry?3:0;attempt<4;attempt++){
           const ctrl=new AbortController();
           const timer=setTimeout(()=>ctrl.abort(),[21000,25000,37000,58000][attempt]);
           try {
@@ -65,14 +65,16 @@ async function download() {
     }
   }
   // Do not throw away unrelated downloads when one connection is slow.
-  let failures=0;
+  const failed=[];
   await Promise.all(Array.from({length:8},async()=>{
-    while(jobs.length&&failures<5){
+    while(jobs.length&&failed.length<5){
       const task=jobs.shift();
-      try{await task();}catch{failures++;}
+      try{await task();}catch{failed.push(task);}
     }
   }));
-  if(failures)throw Error('语言包连接中断。点「继续翻译」接着下载，也可导入离线语言包。');
+  if(failed.length>=5)throw Error('语言包连接中断。点「继续翻译」接着下载，也可导入离线语言包。');
+  // Retry a few isolated misses after the rest has arrived. Never restart a full pack.
+  if(failed.length)await Promise.all(failed.map(task=>task(true)));
   for(const [name,info] of Object.entries(spec)){
     if(finished.has(name))continue;
     if(await checksum(results[name])!==info.hash)throw Error('语言包校验失败，请刷新后重试。');
