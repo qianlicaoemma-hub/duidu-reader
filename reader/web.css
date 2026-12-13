@@ -245,3 +245,44 @@ html:has(dialog[open]){overflow:hidden}
   #panel .shareRow{flex-wrap:wrap}
   #panel .shareRow button{width:100%}
 }
+/* The credential form and the charge confirmation make separate decisions.
+   The blue rule echoes the current-line marker in the bilingual text. */
+#duidu #aiChoice{display:inline-flex;align-items:center;gap:5px;padding:4px 6px;color:var(--accent);font-weight:560}
+#aiChoice::before{content:'';width:7px;height:7px;background:var(--accent);transform:rotate(45deg);margin:0 4px 0 2px}
+#panel[data-tab=api],#panel[data-tab=apiReview]{width:min(492px,94vw)}
+#panel[data-tab=api] .apiLead{margin:3px 0 15px;color:var(--muted)}
+.apiTabs{display:grid;grid-template-columns:1fr 1fr;margin:12px 0 18px;border-bottom:1px solid var(--line)}
+.apiTabs button{border-radius:0;color:var(--muted);font-size:1.02rem;padding:10px 12px;border-bottom:3px solid transparent;margin-bottom:-1px;letter-spacing:.012em}
+.apiTabs [aria-pressed=true]{color:var(--accent);border-bottom-color:var(--accent);font-weight:620}
+.apiModel,.apiSecret{display:block;width:100%;border:1px solid var(--line);background:var(--paper);padding:11px 12px;border-radius:8px;line-height:1.4;color:var(--ink);font-size:1rem;font-family:var(--ui);min-height:45px}
+.apiSecret{letter-spacing:.07em}
+.apiSecret:placeholder-shown{letter-spacing:0}
+.apiModel:focus-visible,.apiSecret:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.apiLabel{font-size:.9rem;font-weight:560}
+.apiBetween{display:flex;align-items:baseline;justify-content:space-between;gap:14px;margin:16px 0 7px}
+.apiBetween .textButton,.apiBetween .apiGet{font-size:.875rem;padding:0;color:var(--accent);background:none;text-underline-offset:4px}
+.apiBetween .apiGet:hover{text-decoration:underline}
+.apiBetween.apiFoot{margin:14px 1px 0}
+.apiBetween.apiFoot button:last-child{color:var(--muted)}
+#panel .apiPrivacy,.apiNotice{font-size:.865rem;color:var(--muted);line-height:1.6}
+#panel .apiPrivacy{margin:9px 0 0}
+.apiNotice{margin:11px 0 0;color:var(--ink)}
+.apiActions{display:flex;margin-top:20px}
+.apiActions .primary{width:100%;min-height:46px}
+.apiReviewCost{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;font-size:.93rem;padding:16px 0;margin-top:18px;border-block:1px solid var(--line)}
+.apiReviewCost strong{font-family:var(--latin);font-size:1.44rem;font-weight:600;color:var(--accent);font-variant-numeric:tabular-nums}
+#panel[data-tab=apiReview] .shareTitle{font-family:var(--latin);line-height:1.34;font-size:1.29rem}
+#panel[data-tab=apiReview] .allowSite{font-size:.855rem}
+.modeInfo{align-items:center;margin-top:8px}
+#empty .modeInfo #modeHint{margin-top:0}
+@media(max-width:520px){
+  .modeInfo{display:flex;align-items:flex-start;gap:5px}
+  #duidu #aiChoice{padding-left:3px}
+  .apiBetween{margin-top:12px}
+  #panel[data-tab=api] .apiLead{margin-bottom:9px}
+  .apiTabs{margin-bottom:9px}
+  .apiModel,.apiSecret{font-size:16px}
+}
+.apiModel{appearance:none;-webkit-appearance:none;padding-right:34px;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 19px) 52%,calc(100% - 14px) 52%;background-size:5px 5px;background-repeat:no-repeat}
+.apiPrivacy .call{white-space:nowrap}
+#panel .apiTabs button:focus-visible{outline-offset:-2px}

@@ -5,9 +5,10 @@
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="输入英文文章网址或正文，左边读英文、右边看中文，逐句或整段对照。能修订、查找、收藏和保存离线网页。">
 <title>对读 · 英中对照阅读</title>
+<meta name="duidu-public-base" content="https://duidu-zh.vercel.app/">
 <meta name="duidu-mode" content="pages"><link rel="icon" href="./favicon.svg">
 <link rel="stylesheet" href="./reader/reader.css?v=1cd2611e20">
-<link rel="stylesheet" href="./reader/web.css?v=30ae448c55">
+<link rel="stylesheet" href="./reader/web.css?v=8960abefd7">
 </head><body><div id="duidu" class="welcome">
   <header id="top">
     <div class="toolbar">
@@ -26,7 +27,7 @@
       </div>
       <div class="toolset rightset">
         <button id="instructions" class="action" data-icon="help">使用说明</button>
-        <button id="polish" class="action" data-icon="spark" title="用 ChatGPT 或 Gemini 精译" aria-label="AI 精译"><span>AI 精译</span></button>
+        <button id="polish" class="action" data-icon="spark" title="GPT / DeepSeek 精译" aria-label="AI 精译"><span>AI 精译</span></button>
         <button id="search" class="icon" aria-label="查找" title="查找原文或译文　⌘F" data-icon="search"></button>
         <button id="stars" class="icon" aria-label="查看书签" title="查看书签" data-icon="bookmark"></button>
         <button id="type" class="icon letters" aria-label="阅读设置" title="阅读设置">Aa</button>
@@ -77,7 +78,7 @@
     <span class="subTools"><button id="capture" data-icon="bookmark">一键读网页</button>
     <button id="privacy" data-icon="lock">翻译与隐私</button></span>
   </div>
-  <div class="modeInfo"><span id="modeHint" role="status"></span><button id="aiChoice" hidden>用 ChatGPT 或 Gemini 精译</button></div>
+  <div class="modeInfo"><span id="modeHint" role="status"></span><button id="aiChoice" hidden>GPT / DeepSeek 精译</button></div>
   <div id="quickStart" hidden>
     <a class="bookmarkTag" id="bookmarklet" draggable="true" title="拖到书签栏，在英文文章里点击" data-icon="book">对读这页</a>
     <div><strong>拖到书签栏，以后点一下就能读</strong><p>在英文网页上点这个书签，自动对照翻译。选中一段，就只读那一段。</p></div>
@@ -152,8 +153,9 @@
 </div><noscript>对读需要 JavaScript 才能处理文章。</noscript>
 <script src="./vendor/Readability.js?v=34dcab3d08"></script>
 <script src="./reader/article.js?v=6744e92ca3"></script>
-<script src="./reader/translate.js?v=50b390ae3f"></script>
-<script src="./reader/direct.js?v=18299342e2"></script>
-<script src="./reader/browser.js?v=f77c5cb2a7"></script>
-<script src="./reader/reader.js?v=7b3fae1eee"></script>
+<script src="./reader/translate.js?v=1b5afd1294"></script>
+<script src="./reader/direct.js?v=0504187e70"></script>
+<script src="./reader/browser.js?v=60b42d6754"></script>
+<script src="./reader/ai.js?v=f161db582e"></script>
+<script src="./reader/reader.js?v=2f5697bd7d"></script>
 </body></html>

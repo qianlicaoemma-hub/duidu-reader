@@ -307,16 +307,21 @@ globalThis.BrowserIO={browser,call,access:()=>access};
 // A link never encodes local content, device identity, a secret or API access.
 (() => {
   'use strict';
-  const published='https://qianlicaoemma-hub.github.io/duidu-reader/';
+  // Never bake the owner's account or preview address into the page.
+  const here=typeof location!=='undefined'?location:new URL('https://localhost/');
+  const canonical=loc=>loc.origin+loc.pathname.replace(/\/index\.html$/,'/');
+  const configured=globalThis.document?.querySelector?.('meta[name="duidu-public-base"]')?.content;
+  let published=WebReader.standalone?'':canonical(here);
+  if(configured&&/^https:\/\//.test(configured))try{published=canonical(new URL(configured));}catch{}
+
   const sample='#edition/save-button';
   const ian='https://www.iankduncan.com/engineering/2026-11-19-smart-people-who-give-a-shit-use-tools';
-  const canonical=loc=>loc.origin+loc.pathname.replace(/\/index\.html$/,'/');
   const base=()=>WebReader.standalone?published:canonical(location);
   function normalized(raw){
     if(typeof raw!=='string'||raw.length>2200)return '';
     try{
       const u=new URL(WebReader.permitted(DuiduShelf.key(raw)));
-      if(u.protocol!=='https:'||u.href.length>1600||/(?:^|\.)github\.io$/.test(u.hostname)&&u.hostname===new URL(published).hostname)return '';
+      if(u.protocol!=='https:'||u.href.length>1600||published&&u.hostname===new URL(published).hostname)return '';
       // Only ordinary article identifiers survive. Other query parameters can
       // contain private signatures, account names or sign-in invitations.
       for(const [k,v] of u.searchParams){
@@ -327,6 +332,7 @@ globalThis.BrowserIO={browser,call,access:()=>access};
     }catch{return '';}
   }
   function link(article){
+    if(!published)return '';
     if(article?.shared==='save-button')return published+sample;
     const u=normalized(article?.url||'');
     if(!u)return '';
@@ -335,6 +341,7 @@ globalThis.BrowserIO={browser,call,access:()=>access};
   function route(hash){
     if(hash===sample)return {type:'edition'};
     if(hash==='#library')return {type:'library'};
+    if(hash==='#api')return {type:'api'};
     if(hash==='#ian')return {type:'ian',url:ian};
     if(hash?.startsWith('#url/')){
       try{

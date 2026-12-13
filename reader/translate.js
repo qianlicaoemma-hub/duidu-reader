@@ -87,7 +87,7 @@ async function warm(){
 function mozilla(texts) {
   if(!worker) {
     const embedded=document.getElementById('embeddedEngine');
-    const url=embedded?URL.createObjectURL(new Blob([embedded.textContent],{type:'application/javascript'})):'./mt/worker.js?v=2.4.1';
+    const url=embedded?URL.createObjectURL(new Blob([embedded.textContent],{type:'application/javascript'})):'./mt/worker.js?v=2.8.0'+(globalThis.WebReader&&!WebReader.hosted?'&blocks=1':'');
     const active=worker=new Worker(url);
     let lastLoaded=-1;
     if(embedded)setTimeout(()=>URL.revokeObjectURL(url),30000);
@@ -97,8 +97,8 @@ function mozilla(texts) {
       if(data.type==='loading'){
         if(data.loaded<=lastLoaded)return;
         lastLoaded=data.loaded;watchWorker();
-        const pct=Math.min(100,Math.round(100*data.loaded/data.total));
-        update('加载英中语言包 '+pct+'%');return;
+        const n=data.loaded/1000000,total=(data.total/1000000).toFixed(1);
+        update(data.loaded===data.total?'语言包已就绪，正在启动…':'加载语言包 '+n.toFixed(1)+' / '+total+' MB');return;
       }
       if(data.type==='ready'){watchWorker();update('');return;}
       if(data.type==='failure'){resetWorker(data.message);return;}

@@ -11,9 +11,34 @@ async function download() {
   const results={},jobs=[],finished=new Set();
   const total=Object.values(spec).reduce((sum,item)=>sum+item.bytes,0);
   const fileSize=3000000,chunk=250000;
-  const smallFiles=new URL(location.href).hostname.endsWith('.github.io');
+  const smallFiles=/\.(?:github\.io|vercel\.app|pages\.dev|netlify\.app)$/.test(new URL(location.href).hostname)||new URL(location.href).searchParams.has('blocks');
   let loaded=0,cache;
-  const advance=n=>{loaded+=n;postMessage({type:'loading',loaded,total});};
+  let onWire=0,windowSize=1,quick=0;
+  const report=()=>postMessage({type:'loading',loaded:Math.min(total-1,loaded+onWire),total});
+  const advance=n=>{loaded+=n;if(loaded===total)postMessage({type:'loading',loaded,total});else report();};
+  // Start with one small transfer. A slow or lossy network makes eight
+  // simultaneous downloads fight for bandwidth and waste partial results.
+  const tune=(elapsed,failed=false)=>{
+    if(failed||elapsed>2400){windowSize=1;quick=0;}
+    else if(elapsed>1200){windowSize=Math.max(1,windowSize-1);quick=0;}
+    else if(elapsed<480){
+      if(++quick>=windowSize){windowSize=Math.min(windowSize+1,5);quick=0;}
+    }else{windowSize=Math.max(1,Math.min(2,windowSize));if(++quick>=2)windowSize=2;}
+  };
+  async function take(response,limit,restart,track){
+    if(!response.body?.getReader)return new Uint8Array(await response.arrayBuffer());
+    const reader=response.body.getReader(),buf=new Uint8Array(limit);
+    let count=0;
+    try{
+      for(;;){
+        const {value,done}=await reader.read();
+        if(done)break;
+        if(count+value.byteLength>limit){await reader.cancel();throw Error('large');}
+        buf.set(value,count);count+=value.byteLength;restart();track(count);
+      }
+      return buf.subarray(0,count);
+    }finally{reader.releaseLock();}
+  }
   const key=(hash,start)=>new URL('./data/'+hash+(start===undefined?'':'/part-'+start),location.href).href;
   const load=async(path,size,hash)=>{
     try{
@@ -39,7 +64,11 @@ async function download() {
         if(stored){bytes.set(stored,pos);advance(len);return;}
         for(let attempt=lastTry?3:0;attempt<4;attempt++){
           const ctrl=new AbortController();
-          const timer=setTimeout(()=>ctrl.abort(),[21000,25000,37000,58000][attempt]);
+          let timer,partial=0;
+          const restart=()=>{clearTimeout(timer);timer=setTimeout(()=>ctrl.abort(),[15000,19000,30000,45000][attempt]);};
+          const track=n=>{n=Math.min(n,len);onWire+=n-partial;partial=n;if(n&&n<len)report();};
+          const began=Date.now();
+          restart();
           try {
             const upstream=attempt===1;
             const full=smallFiles&&!upstream;
@@ -51,14 +80,15 @@ async function download() {
             if(!response.ok||response.status===200&&upstream&&info.bytes>fileSize){
               await response.body?.cancel();throw Error('range');
             }
-            let data=new Uint8Array(await response.arrayBuffer());
+            const max=!full&&response.status===200?(upstream?info.bytes:partSize):len;
+            let data=await take(response,max,restart,track);
             if(!full&&response.status===200&&data.length===(upstream?info.bytes:partSize))data=data.slice(start,start+len);
             if(data.length!==len||digest&&await checksum(data)!==digest)throw Error('invalid');
-            bytes.set(data,pos);
+            track(0);tune(Date.now()-began);bytes.set(data,pos);
             if(cache)try{await cache.put(path,new Response(data));}catch{}
             advance(len);return;
           }catch{
-            if(attempt===3)throw Error('语言包连接中断。点「继续翻译」接着下载，或使用「AI 精译」。');
+            track(0);tune(0,true);if(attempt===3)throw Error('语言包连接中断。点「继续翻译」接着下载，或使用「AI 精译」。');
           }finally{clearTimeout(timer);}
         }
       });
@@ -66,15 +96,20 @@ async function download() {
   }
   // Do not throw away unrelated downloads when one connection is slow.
   const failed=[];
-  await Promise.all(Array.from({length:8},async()=>{
-    while(jobs.length&&failed.length<5){
-      const task=jobs.shift();
-      try{await task();}catch{failed.push(task);}
+  await new Promise(resolve=>{
+    let active=0;
+    function schedule(){
+      while(active<windowSize&&jobs.length&&failed.length<5){
+        const task=jobs.shift();active++;
+        task().catch(()=>{failed.push(task);}).finally(()=>{active--;schedule();});
+      }
+      if(!active)resolve();
     }
-  }));
+    schedule();
+  });
   if(failed.length>=5)throw Error('语言包连接中断。点「继续翻译」接着下载，也可导入离线语言包。');
   // Retry a few isolated misses after the rest has arrived. Never restart a full pack.
-  if(failed.length)await Promise.all(failed.map(task=>task(true)));
+  for(const task of failed)await task(true);
   for(const [name,info] of Object.entries(spec)){
     if(finished.has(name))continue;
     if(await checksum(results[name])!==info.hash)throw Error('语言包校验失败，请刷新后重试。');
@@ -86,7 +121,7 @@ async function download() {
   return results;
 }
 async function initialize() {
-  const files=await download();
+  const files=self.navigator?.locks?.request?await self.navigator.locks.request('duidu-language-2',download):await download();
   const core=await new Promise((resolve,reject)=>{
     const module=loadBergamot({wasmBinary:files.engine,INITIAL_MEMORY:41943040,print:()=>{},printErr:()=>{},
       onAbort(){reject(Error('这个浏览器暂时无法加载翻译引擎。'));},

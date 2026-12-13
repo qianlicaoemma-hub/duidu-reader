@@ -154,9 +154,9 @@ function collect(target){
   window.addEventListener('message',accept);
   setTimeout(()=>window.removeEventListener('message',accept),45000);
 }
-function bookmark(){
+function bookmark(useCurrent=false){
   if(standalone)return '';
-  const url=new URL(location.href);url.search='';url.hash='#capture';
+  const url=new URL(useCurrent?location.href:globalThis.DuiduLinks?.published||location.href);url.search='';url.hash='#capture';
   const action='('+collect.toString().replace(/\n\s*/g,' ')+')('+JSON.stringify(url.href)+');void 0';
   return 'javascript:'+encodeURIComponent(action).replace(/'/g,'%27');
 }
