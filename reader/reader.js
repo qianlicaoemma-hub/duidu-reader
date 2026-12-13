@@ -73,7 +73,8 @@ function rememberConnection(state){
   connection=state;clearTimeout(sessionClock);
   if(state)sessionClock=setTimeout(async()=>{
     try{rememberConnection(await cloud.status());}catch{connection=null;}
-    if(!connection&&!article){mode=defaultEngine();showMode();}
+    if(!article){mode=defaultEngine();showMode();}
+    else if(!connection&&viaAPI(mode)&&!running)updateStatus();
   },Math.max(500,state.expiry-Date.now()+120));
 }
 async function disconnectAPI(){
@@ -527,8 +528,12 @@ function useArticle(a) {
     if(gaps&&a.resumeOnly){mode=a.engine='browser';showMode();}
     else {updateStatus();if(gaps)polishPanel();return;}
   }
-  if(apiStored(mode)&&units.some(u=>!u.part.zh&&!u.part.skip)&&(a.resumeOnly||connection?.model!==mode)){
-    paused=true;runIssue='上次精译尚未完成。可继续精译或换成本机快译。';updateStatus();return;
+  if(apiStored(mode)&&units.some(u=>!u.part.zh&&!u.part.skip)&&(a.resumeOnly||!modelReady(mode))){
+    paused=true;
+    runIssue=viaAPI(mode)&&!modelReady(mode)?
+      '上次选的是 '+namedModel(mode)+'。请重新连接密钥，或手动切换到本机快译。':
+      '上次精译尚未完成。可继续精译或换成本机快译。';
+    updateStatus();return;
   }
   if(mode==='gpt'&&units.some(u=>!u.part.zh&&!u.part.skip)&&(!access.allowed||a.resumeOnly)){
     paused=true;runIssue=access.allowed?'上次的 GPT 翻译未完成。点「继续翻译」会使用个人 API 额度。':'本篇上次使用个人 GPT。可保留已有译文，换一种方式读剩余内容。';updateStatus();return;
@@ -569,7 +574,7 @@ function updateStatus() {
   $('control').hidden=!(missing||failed)||activeFetch||(running&&(viaAPI(mode)||access.personal&&mode==='gpt'));
   $('polish').disabled=running&&viaAPI(mode);
   $('device').disabled=running&&viaAPI(mode);
-  $('control').textContent=mode==='manual'?'导入译文':paused?'继续翻译':running?'暂停':'重试未译句';
+  $('control').textContent=mode==='manual'?'导入译文':viaAPI(mode)&&!modelReady(mode)?'重新连接':paused?'继续翻译':running?'暂停':'重试未译句';
   $('check').hidden=!flags;
   $('check').textContent=flags+' 处待核对';
   $('endText').textContent='全文 '+annotation()+(missing?' · 翻译中':failed?' · 有未译句':'');
@@ -718,7 +723,7 @@ function control() {
   if(!article)return;
   if(running&&viaAPI(mode))return;
   if(mode==='manual')return polishPanel();
-  if(apiStored(mode)&&connection?.model!==mode)return apiSetup('active',mode);
+  if(apiStored(mode)&&!modelReady(mode))return apiSetup('active',mode);
   if(mode==='gpt'&&!access.allowed)return enginePanel('active');
   if(running) {paused=!paused;updateStatus();return;}
   for(const u of units)if(u.part.error){delete u.part.error;repaint(u);}
@@ -775,8 +780,12 @@ function urlFor(t) {
   }
   return '';
 }
+function modelReady(id){return connection?.model===id&&connection.expiry>Date.now();}
 function defaultEngine(){
-  if(connection?.model&&connection.expiry>Date.now()&&cloud?.preferred()===connection.model)return connection.model;
+  // Remember the reader's choice across sessions without retaining the key.
+  // If the key expires a new read pauses instead of downloading a different model.
+  const prior=cloud?.preferred();
+  if(prior&&viaAPI(prior))return prior;
   return access.allowed&&prefs.engine==='gpt'?'gpt':'browser';
 }
 // Reading a saved translation only touches this origin's database. The opener
@@ -851,7 +860,7 @@ async function loadBook(file){
 
 async function read(raw,force=false,options={}) {
   clearTimeout(autoTimer);
-  const requested=options.capture?(access.personal||connection?defaultEngine():'browser'):options.engine||($('composer').open?draftEngine:mode)||'browser';
+  const requested=options.capture?(access.personal||cloud?.preferred()?defaultEngine():'browser'):options.engine||($('composer').open?draftEngine:mode)||'browser';
   let t=raw.trim();
   if(/(?:^|[\s"'])sk-(?:proj-|svcacct-)?[a-zA-Z0-9_-]{22,}/.test(t)){
     if(!options.capture){$('startInput').value='';$('draft').value='';}
@@ -873,7 +882,10 @@ async function read(raw,force=false,options={}) {
           const desired=requested;
           await recall(known.id);
           if(article?.id===known.id&&desired!==mode){
-            if(viaAPI(desired)&&!options.publicRead&&known.quality<3){requestModel(desired);return;}
+            if(viaAPI(desired)&&!options.publicRead&&known.quality<3){
+              if(!modelReady(desired))apiSetup('active',desired);else requestModel(desired);
+              return;
+            }
             if(desired==='manual')polishPanel();
             // A completed article keeps its imported text and edits. Do not
             // interrupt a repeat visit with a chooser or a paid retranslation.
@@ -1301,6 +1313,10 @@ function showMode(){
   $('aiChoice').hidden=!cloud&&(mode!=='browser'||!access.allowed);
   $('aiChoice').textContent=cloud?(connection?'管理 API':'GPT / DeepSeek 精译'):access.allowed?'用个人 GPT 精译':'用 ChatGPT 或 Gemini 精译';
   $('modeHint').textContent=viaAPI(mode)?'已选择 '+namedModel(mode)+'，提交前会显示预估费用。':mode==='browser'?(WebReader.standalone?'内置 Mozilla 翻译，粘贴正文即可离线阅读。':'使用浏览器内置翻译或 Mozilla，首次可能下载约 57 MB。'):mode==='gpt'?(access.personal?'GPT-5.4 mini 通读上下文后逐句翻译。单篇最多 0.10 美元。':'文章会分段提交给 OpenAI，使用个人 API 额度。'):'先对文章分句，再复制给 ChatGPT 或 Gemini，贴回译文即可对照。';
+  if(viaAPI(mode)&&!modelReady(mode)){
+    $('modeHint').textContent='上次使用 '+namedModel(mode)+'，密钥已断开。';
+    $('aiChoice').textContent='重新连接精译';
+  }
   if(access.personal)$('modeHint').append(' ',button('断开连接','textButton',async()=>{
     await personal.disconnect();try{localStorage.removeItem('duidu-session-hosts-1');}catch{}access={allowed:false};mode=prefs.engine='browser';rememberSettings();showMode();
   }));
