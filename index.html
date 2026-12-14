@@ -8,7 +8,7 @@
 <meta name="duidu-public-base" content="https://duidu-zh.vercel.app/">
 <meta name="duidu-mode" content="pages"><link rel="icon" href="./favicon.svg">
 <link rel="stylesheet" href="./reader/reader.css?v=1cd2611e20">
-<link rel="stylesheet" href="./reader/web.css?v=8960abefd7">
+<link rel="stylesheet" href="./reader/web.css?v=1607f001c3">
 </head><body><div id="duidu" class="welcome">
   <header id="top">
     <div class="toolbar">
@@ -49,8 +49,7 @@
   <main>
 <section id="empty" aria-label="开始阅读">
   <div class="intro">
-    <div><h1>读英文，<em>逐句对照</em></h1>
-    <p>粘贴链接或英文，边翻边读。每句中文都和原文对齐。</p></div>
+    <h1>中英<em>逐句对照</em></h1>
     <svg class="folio" width="168" height="88" viewBox="0 0 168 88" fill="none" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
       <g transform="rotate(-7 84 44)">
         <path d="M13 15 Q50 7 84 25 Q109 10 153 16 L153 75 Q114 70 84 82 Q50 68 13 75 Z" fill="var(--accent)" stroke="var(--accent)" stroke-width="3"/>
@@ -65,23 +64,26 @@
     </svg>
   </div>
   <div class="compose">
-    <textarea id="startInput" rows="3" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="英文网页链接或正文" placeholder="粘贴英文网址或正文，自动开始对读…"></textarea>
+    <textarea id="startInput" rows="3" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="英文网页链接或正文" placeholder="粘贴文章链接或英文正文"></textarea>
     <div class="composeBar">
-      <button id="startEngine" class="engineChoice" data-icon="chip"><span id="startMode">本机快译</span><span class="chev" aria-hidden="true"></span></button>
+      <div class="modeInfo">
+        <button id="startEngine" class="engineChoice" data-icon="chip" aria-describedby="modeHint"><span id="startMode">本机快译</span><span class="chev" aria-hidden="true"></span></button>
+        <span id="modeHint" role="status"></span>
+      </div>
       <button id="clearDraft" title="清空" class="icon" aria-label="清空" data-icon="close" hidden></button>
       <button class="primary" id="begin" disabled>开始对读</button>
     </div>
   </div>
   <p id="startError" role="alert" hidden></p>
   <div class="subActions">
-    <button id="demo" data-icon="book">试读 Ian Duncan 的文章</button>
-    <span class="subTools"><button id="capture" data-icon="bookmark">一键读网页</button>
-    <button id="privacy" data-icon="lock">翻译与隐私</button></span>
-  </div>
-  <div class="modeInfo"><span id="modeHint" role="status"></span><button id="aiChoice" hidden>GPT / DeepSeek 精译</button></div>
-  <div id="quickStart" hidden>
-    <a class="bookmarkTag" id="bookmarklet" draggable="true" title="拖到书签栏，在英文文章里点击" data-icon="book">对读这页</a>
-    <div><strong>拖到书签栏，以后点一下就能读</strong><p>在英文网页上点这个书签，自动对照翻译。选中一段，就只读那一段。</p></div>
+    <div id="quickStart" hidden>
+      <a class="bookmarkTag" id="bookmarklet" draggable="true" title="拖到书签栏" data-icon="book">对读这页</a>
+      <button id="capture" data-icon="help" aria-label="书签用法" title="书签用法"><span>拖到书签栏</span><span>网页书签</span></button>
+    </div>
+    <div class="subTools">
+      <button id="aiChoice" hidden>GPT / DeepSeek 精译</button>
+      <button id="privacy" data-icon="lock" aria-label="翻译与隐私" title="翻译与隐私"><span>翻译与隐私</span></button>
+    </div>
   </div>
   <section id="lastRead" hidden></section>
   <section id="editionShelf" aria-label="公开书库">
@@ -126,9 +128,8 @@
 
   <dialog id="composer">
     <div class="modalHead"><h2>读一篇新文章</h2><button class="icon" data-close data-icon="close" aria-label="关闭"></button></div>
-    <textarea id="draft" rows="6" aria-label="网址或正文" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="粘贴英文网址或正文，自动开始对读…"></textarea>
+    <textarea id="draft" rows="6" aria-label="网址或正文" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="粘贴文章链接或英文正文"></textarea>
     <p id="error" role="alert" hidden></p>
-    <div class="fineprint" id="notice">也可以用「对读这页」书签，直接读当前网页或选中的英文。</div>
     <button id="dialogEngine" class="engineChoice" data-icon="chip"><span id="dialogMode"></span><span class="chev"></span></button>
     <div class="modalFoot"><button id="sample" class="textButton">试读 Ian Duncan 的文章</button><button id="submit" class="primary">开始对读 <kbd>⌘ ↵</kbd></button></div>
   </dialog>
@@ -157,5 +158,5 @@
 <script src="./reader/direct.js?v=0504187e70"></script>
 <script src="./reader/browser.js?v=60b42d6754"></script>
 <script src="./reader/ai.js?v=f161db582e"></script>
-<script src="./reader/reader.js?v=90feb3ad2f"></script>
+<script src="./reader/reader.js?v=f8796c35ef"></script>
 </body></html>

@@ -753,7 +753,7 @@ function showForm(value='',error='') {
   $('draft').focus();if(error)$('draft').select();
 }
 function busyForm(busy) {
-  $('startInput').readOnly=busy;$('aiChoice').disabled=busy;$('dialogEngine').disabled=busy;$('demo').disabled=busy;$('clearDraft').disabled=busy;$('startEngine').disabled=busy;
+  $('startInput').readOnly=busy;$('aiChoice').disabled=busy;$('dialogEngine').disabled=busy;$('clearDraft').disabled=busy;$('startEngine').disabled=busy;
   $('begin').classList.toggle('loading',busy);
   $('begin').disabled=busy;$('begin').textContent=busy?'读取中…':'开始对读';
   $('submit').disabled=busy;$('sample').disabled=busy;$('draft').readOnly=busy;
@@ -1312,15 +1312,17 @@ function showMode(){
   $('dialogMode').textContent=modeName(draftEngine||defaultEngine());
   $('aiChoice').hidden=!cloud&&(mode!=='browser'||!access.allowed);
   $('aiChoice').textContent=cloud?(connection?'管理 API':'GPT / DeepSeek 精译'):access.allowed?'用个人 GPT 精译':'用 ChatGPT 或 Gemini 精译';
-  $('modeHint').textContent=viaAPI(mode)?'已选择 '+namedModel(mode)+'，提交前会显示预估费用。':mode==='browser'?(WebReader.standalone?'内置 Mozilla 翻译，粘贴正文即可离线阅读。':'使用浏览器内置翻译或 Mozilla，首次可能下载约 57 MB。'):mode==='gpt'?(access.personal?'GPT-5.4 mini 通读上下文后逐句翻译。单篇最多 0.10 美元。':'文章会分段提交给 OpenAI，使用个人 API 额度。'):'先对文章分句，再复制给 ChatGPT 或 Gemini，贴回译文即可对照。';
+  $('modeHint').textContent=viaAPI(mode)?'提交前可查看预估费用'
+    :mode==='browser'?(WebReader.standalone?'已内置语言包':'首次可能下载约 57 MB')
+    :mode==='gpt'?(access.personal?'GPT-5.4 mini · 每篇上限 0.10 美元':'使用个人 OpenAI API 额度')
+    :'复制原文给 ChatGPT 或 Gemini，再粘回译文';
   if(viaAPI(mode)&&!modelReady(mode)){
-    $('modeHint').textContent='上次使用 '+namedModel(mode)+'，密钥已断开。';
+    $('modeHint').textContent='密钥已断开';
     $('aiChoice').textContent='重新连接精译';
   }
   if(access.personal)$('modeHint').append(' ',button('断开连接','textButton',async()=>{
     await personal.disconnect();try{localStorage.removeItem('duidu-session-hosts-1');}catch{}access={allowed:false};mode=prefs.engine='browser';rememberSettings();showMode();
   }));
-  $('startInput').placeholder=mode==='browser'||viaAPI(mode)||access.personal&&mode==='gpt'?'粘贴英文网址或正文，自动开始对读…':'粘贴英文网址或正文，点击「开始对读」…';
 }
 function link(text,href,cls='call'){
   const a=el('a',cls,text);a.href=href;a.rel='noopener noreferrer';a.target='_blank';return a;
@@ -1353,7 +1355,7 @@ $('packPicker').addEventListener('change',async event=>{
       startTranslation();
     }
     toast('语言包已在浏览器里就绪');
-    if(!article&&mode==='browser')$('modeHint').textContent='已导入英中语言包，可以开始阅读。';
+    if(!article&&mode==='browser')$('modeHint').textContent='已导入语言包';
   }catch(e){text(shortErr(e));}
   finally{event.target.value='';}
 });
@@ -1427,12 +1429,12 @@ function enginePanel(where,preferred=where==='draft'?draftEngine:mode){
   redraw();dialog.showModal();
 }
 function capturePanel(){
-  const body=panel('collect','点一次书签，直接对读');
+  const body=panel('collect','书签用法');
   if(WebReader.standalone){
     body.append(el('p','','本文件可以离线翻译。请先复制要读的英文，再回到对读里粘贴。'));
     return;
   }
-  body.append(el('p','importHint','在电脑浏览器里，把下面的「对读这页」拖到书签栏。只需设置一次。'));
+  body.append(el('p','importHint','把下方按钮拖到电脑浏览器的书签栏。Mac 版 Chrome 可按 ⌘ ⇧ B 显示书签栏。'));
   const a=el('a','primary dragTool','对读这页');
   a.href=WebReader.bookmark();a.prepend(svg('book'));a.draggable=true;a.title='拖到浏览器书签栏';
   a.onclick=e=>{e.preventDefault();toast('请把按钮拖到书签栏，在英文原网页上点击书签。');};
@@ -1440,8 +1442,8 @@ function capturePanel(){
     try{await navigator.clipboard.writeText(a.href);copy.textContent='已复制';}
     catch{const field=el('textarea');field.readOnly=true;field.value=a.href;body.append(field);field.select();}
   });
-  body.append(a,copy,el('h3','','打开你想读的英文文章'),
-    el('p','importHint','点「对读这页」，新标签页会自动开始翻译。选中英文再点，就只翻选中的部分。Mac 版 Chrome 可按 ⌘ ⇧ B 显示书签栏。'),
+  body.append(a,copy,
+    el('p','importHint','在英文网页上点击书签，译文会在新标签页打开。只想读一段，先选中那段英文。'),
     el('p','terms','书签只在你点击时提取页面上可见的文字，不读取密码或登录信息。正文直接在两个标签页间传递，不进入网址。有些网页会阻止书签运行，这时请直接复制正文。'));
   if(links.published&&new URL(links.published).origin!==location.origin){
     const backup=el('a','bookmarkTag','对读这页 · 备用');
@@ -1660,7 +1662,7 @@ const actions={
   save:()=>save(),sentence:()=>switchMode('sentence'),paragraph:()=>switchMode('paragraph'),
   larger:()=>changeSize(1),smaller:()=>changeSize(-1),reset:()=>changeSize(null),
   home:()=>article?goHome():$('startInput').focus(),backTop:()=>scrollTo(0,0),
-  begin:()=>read($('startInput').value),demo:()=>read(example),clearDraft:()=>{$('startInput').value='';adjustInput();$('startInput').focus();},
+  begin:()=>read($('startInput').value),clearDraft:()=>{$('startInput').value='';adjustInput();$('startInput').focus();},
   swapExample:()=>sampleText(true),capture:capturePanel,privacy:()=>help(true),instructions:()=>help(false),
   startEngine:()=>enginePanel('home'),aiChoice:()=>cloud?apiSetup('home'):enginePanel('home',access.allowed?'gpt':'manual'),dialogEngine:()=>enginePanel('draft'),device:()=>enginePanel('active'),
   switchEngine:()=>enginePanel('active'),polish:()=>cloud?apiSetup('active'):polishPanel(),
