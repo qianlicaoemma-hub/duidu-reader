@@ -103,6 +103,14 @@ globalThis.BrowserIO={browser,call,access:()=>access};
   'use strict';
   if(WebReader.hosted||WebReader.standalone)return;
   const host='http://127.0.0.1:43617',flag='duidu-connected-1';
+  const local=typeof location!=='undefined'&&location.origin===host&&location.pathname==='/reader/';
+  const sol='gpt-6.2-sol';
+  const labels=Object.freeze({[sol]:'GPT-6.2 Sol','gpt-5.4-mini':'GPT-5.4 mini'});
+  const label=id=>Object.hasOwn(labels,id)?labels[id]:'个人 GPT';
+  function checkModel(info){
+    if(!Object.hasOwn(labels,info?.model))throw Error('个人服务的模型无法识别。请更新对读页面，未提交。');
+    return info;
+  }
   let current=null;
   const db=()=>new Promise((ok,no)=>{
     const req=indexedDB.open('duidu-personal-1',1);
@@ -129,17 +137,24 @@ globalThis.BrowserIO={browser,call,access:()=>access};
     try{
       const res=await fetch(host+'/read',{method:'POST',headers:{'Content-Type':'application/json','X-Duidu':'personal'},
         referrerPolicy:'no-referrer',credentials:'omit',cache:'no-store',redirect:'error',
-        signal:AbortSignal.timeout(action==='translate'?235000:9000),body:JSON.stringify(body)});
+        signal:AbortSignal.timeout(action==='translate'?235000:action==='ping'?3500:9000),body:JSON.stringify(body)});
       if(!res.ok)throw Error();
       const pack=await res.json();
       const answer=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(pack.iv),additionalData:encode('duidu-res-1:'+body.iv)},key,bytes(pack.data));
       result=JSON.parse(new TextDecoder().decode(answer));
-    }catch{throw Error('连接不上个人精译。请确认 Mac 上的个人服务已打开。不会自动改用快译。');}
+    }catch{throw Error('未能连接个人精译。请检查 Mac 上的服务或直接打开本机对读。');}
     if(result?.error)throw Error(result.error);
     return result;
   }
   async function restore(){
     try{
+      if(local){
+        const res=await fetch('/reader-device',{method:'POST',headers:{'X-Duidu':'local'},cache:'no-store',redirect:'error'});
+        if(!res.ok)throw Error();
+        const {device}=await res.json();
+        current=await crypto.subtle.importKey('raw',bytes(device),{name:'AES-GCM'},false,['encrypt','decrypt']);
+        return true;
+      }
       if(localStorage.getItem(flag)==='yes'){
         current=await record('get');
         if(!current)throw Error();
@@ -160,31 +175,44 @@ globalThis.BrowserIO={browser,call,access:()=>access};
       prompt(async()=>{
         try{
           const key=await crypto.subtle.importKey('raw',bytes(e.data.device),{name:'AES-GCM'},false,['encrypt','decrypt']);
-          const info=await send('ping',{},key);
-          if(!info.ready||info.model!=='gpt-5.4-mini')throw Error('个人服务还没有准备好。');
+          const info=checkModel(await send('ping',{},key));
+          if(!info.ready)throw Error('个人服务还没有准备好。');
           await record('put',key);localStorage.setItem(flag,'yes');current=key;
           peer.postMessage('duidu-pair-done-1',host);
-          success();
+          success(info);
         }catch(e){fail(e.message||'连接没有完成。');}
       });
     }
     window.addEventListener('message',receive);peer.postMessage('duidu-pair-ready-1',host);
   }
   async function disconnect(){current=null;localStorage.removeItem(flag);await record('remove');}
-  async function translate(all,approve){
-    const rows=all.filter(u=>!u.part.skip).map(u=>[u.idx,u.bi,u.part.text]);
-    const quote=await send('quote',{rows});
+  async function status(){return checkModel(await send('ping'));}
+  const inputs=all=>all.filter(u=>!u.part.skip).map(u=>[u.idx,u.bi,u.part.text]);
+  async function example(all){
+    const rows=local?undefined:inputs(all);
+    const saved=checkModel(await send('example',{rows}));
+    const source=local?saved.rows:rows;
+    if(saved.model!==sol||!Array.isArray(source)||!source.length||saved.translations?.length!==source.length||
+       source.some(([id],i)=>saved.translations[i]?.id!==id||!saved.translations[i].zh?.trim()))throw Error('试读稿没有对齐。');
+    return {...saved,rows:source};
+  }
+  async function translate(all,approve,onQuote){
+    const rows=inputs(all);
+    const quote=checkModel(await send('quote',{rows,acceptModel:sol}));
+    onQuote?.(quote);
     if(!quote.ready)throw Error('OpenAI 项目尚未连接。');
     if(!quote.approved){
-      if(quote.ceiling>quote.allowance)throw Error('新文章未开启支出，或剩余预算不足。请在 Mac 的个人精译页设置本次预算。');
+      if(!Number.isSafeInteger(quote.ceiling)||quote.ceiling<1||quote.ceiling>100000||
+        !Number.isSafeInteger(quote.allowance)||quote.allowance<0)throw Error('费用预估无效，未提交。');
+      if(quote.ceiling>quote.allowance)throw Error(quote.allowance?'本次预算不足，未提交。':'新文章预算已关闭，未提交。');
       if(!await approve(quote))throw Error('已取消，本篇未提交给 GPT。');
     }
-    const r=await send('translate',{rows,ref:quote.ref,hash:quote.hash,approve:!quote.approved,repeat:!!quote.seen});
+    const r=await send('translate',{rows,ref:quote.ref,hash:quote.hash,model:quote.model,approve:!quote.approved,repeat:!!quote.seen});
     if(r.hash!==quote.hash||r.model!==quote.model||r.translations?.length!==rows.length||
       r.translations.some((v,i)=>v.id!==rows[i][0]||typeof v.zh!=='string'||!v.zh.trim()))throw Error('GPT 返回的句子没有对齐，已保留原稿。');
     return r;
   }
-  globalThis.DuiduPersonal=Object.freeze({restore,connect,disconnect,translate});
+  globalThis.DuiduPersonal=Object.freeze({restore,connect,disconnect,translate,status,label,local,example,settings:host+'/#limits',reader:host+'/reader/'});
 })();
 
 // Shared editions have to be explicitly authored for this release. Nothing
